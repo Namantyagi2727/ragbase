@@ -1,74 +1,60 @@
-import { useEffect, useState } from "react";
-import { loadRace, type Question, type RaceData } from "./data.ts";
-import { QuestionPicker } from "./QuestionPicker.tsx";
-import { resultSentence } from "./race.ts";
-import { Race } from "./Race.tsx";
+import { type ReactNode, useEffect, useRef } from "react";
+import type { RaceData, ResultsData } from "./data.ts";
+import { useData, useHash } from "./hooks.ts";
+import { viewAt } from "./race.ts";
+import { RaceView } from "./RaceView.tsx";
+import { ResultsView } from "./ResultsView.tsx";
 
 const REPO = "https://github.com/Namantyagi2727/ragbase";
 
-function About({ data }: { data: RaceData }) {
-  const { benchmark: b, recorded } = data;
-  const day = new Date(recorded.date).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+function NotLoaded({ what }: { what: string }) {
   return (
-    <div className="about">
-      <p>
-        These {data.questions.length} questions were picked to show different behaviour, not to keep score. In the full
-        test the two came out the same on {b.same} questions, only the agent was right on {b.onlyAgentCorrect}, and only
-        the single search on {b.onlySearchCorrect}. The agent made {b.approaches.agentic?.modelCalls} times the model calls.
-      </p>
-      <p>
-        Each question was run {b.repeats} times and the majority counted. Answers were scored by matching key facts, not read
-        by a person. Times are compared by the median answer. The agent's main bug was found, fixed and tested again on the same {b.questions} questions, which may
-        flatter it.
-      </p>
-      <p>
-        Recorded on {day} with {recorded.model} on {recorded.machine}. The company and its documents are made up. The single
-        search always ran first, and only its total time was recorded, so its passages light up as soon as it starts.
-        The warnings the agent adds after its answers are left out here.
-      </p>
-    </div>
+    <p role="alert">
+      The {what} didn't load. Check your connection and reload the page, or read them <a href={REPO}>on GitHub</a>.
+    </p>
   );
 }
 
 export function App() {
-  const [data, setData] = useState<RaceData>();
-  const [failed, setFailed] = useState(false);
-  const [picked, setPicked] = useState<Question>();
-  const [replays, setReplays] = useState(0);
+  const { results, question } = viewAt(useHash());
+  const race = useData<RaceData>("race.json", true);
+  const full = useData<ResultsData>("results.json", results);
+  const main = useRef<HTMLElement>(null);
+  const last = useRef(results);
 
-  useEffect(() => { loadRace().then(setData, () => setFailed(true)); }, []);
+  useEffect(() => {
+    document.title = results ? "Results of the full test. RAGBase" : "When is an AI agent worth it? RAGBase";
+    if (last.current === results) return;
+    last.current = results;
+    // Coming back from a race that was opened in the results returns to the same row.
+    const from = history.state as { row: string; y: number } | null;
+    const row = from && document.querySelector<HTMLElement>(`a[href="${from.row}"]`);
+    (row || main.current)?.focus({ preventScroll: true });
+    scrollTo(0, row ? from.y : 0);
+  }, [results]);
 
-  const question = picked ?? data?.questions[0];
+  const link = (href: string, text: ReactNode, current: boolean) =>
+    <a href={href} aria-current={current ? "page" : undefined}>{text}</a>;
   return (
     <>
       <header>
         <p className="name">RAGBase</p>
-        <a href={REPO}>Code on GitHub</a>
+        <nav>
+          {link("#race", "Race", !results)}
+          {link("#results", "Results", results)}
+          <a href={REPO}>Code on GitHub</a>
+        </nav>
       </header>
-      <main>
-        <div className="intro">
-          <div>
-            <h1>When is an AI agent worth it?</h1>
-            {data && <p className="result">{resultSentence(data.benchmark)}</p>}
-          </div>
-          <p>
-            Here an agent and a single search use the same {data?.documents.length ?? "eight"} documents. The agent plans
-            first. If it judges a question complex, it checks its answer and can try again. These are recorded runs at real
-            speed.
-          </p>
-        </div>
-        {failed && (
-          <p role="alert">
-            The recorded runs didn't load. Check your connection and reload the page, or read them <a href={REPO}>on GitHub</a>.
-          </p>
-        )}
-        {data && question && (
+      <main ref={main} tabIndex={-1}>
+        {results ? (
           <>
-            <QuestionPicker questions={data.questions} current={question}
-              onPick={(q) => { setPicked(q); setReplays(0); }} onReplay={() => setReplays((n) => n + 1)} />
-            <Race key={`${question.id}-${replays}`} data={data} question={question} replayed={replays > 0}>
-              <About data={data} />
-            </Race>
+            {full.failed && <NotLoaded what="results" />}
+            {full.data && <ResultsView data={full.data} races={race.data?.questions.map((q) => q.id) ?? []} repo={REPO} />}
+          </>
+        ) : (
+          <>
+            {race.failed && <NotLoaded what="recorded runs" />}
+            {race.data && <RaceView data={race.data} asked={question} />}
           </>
         )}
       </main>

@@ -1,0 +1,42 @@
+import { useState } from "react";
+import type { RaceData } from "./data.ts";
+import { QuestionPicker } from "./QuestionPicker.tsx";
+import { resultSentence } from "./race.ts";
+import { Race } from "./Race.tsx";
+
+export function RaceView({ data, asked }: { data: RaceData; asked: string | undefined }) {
+  const { questions, recorded, benchmark } = data;
+  const question = questions.find((q) => q.id === asked) ?? questions[0]!;
+  const [replay, setReplay] = useState({ id: question.id, times: 0 });
+  const times = replay.id === question.id ? replay.times : 0;
+  const day = new Date(recorded.date).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  return (
+    <>
+      <div className="intro">
+        <div>
+          <h1>When is an AI agent worth it?</h1>
+          <p className="result">{resultSentence(benchmark)}</p>
+        </div>
+        <p>
+          Here an agent and a single search use the same {data.documents.length} documents. The agent plans first. If it
+          judges a question complex, it checks its answer and can try again. These are recorded runs at real speed.
+        </p>
+      </div>
+      <QuestionPicker questions={questions} current={question} onPick={(q) => { location.hash = `race-${q.id}`; }}
+        onReplay={() => setReplay({ id: question.id, times: times + 1 })} />
+      <Race key={`${question.id}-${times}`} data={data} question={question} replayed={times > 0}>
+        <div className="about">
+          <p>
+            These {questions.length} questions were picked to show different behaviour, not to keep score. For
+            all {benchmark.questions}, and how they were scored, see the <a href="#results">results of the full test</a>.
+          </p>
+          <p>
+            Recorded on {day} with {recorded.model} on {recorded.machine}. The company and its documents are made up. The
+            single search always ran first, and only its total time was recorded, so its passages light up as soon as it
+            starts. The agent's own closing warnings are shown as dotted lines instead of text.
+          </p>
+        </div>
+      </Race>
+    </>
+  );
+}

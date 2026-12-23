@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { load } from "./data.ts";
 
 export function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(
@@ -31,4 +32,27 @@ export function useRaceClock(length: number, asked: boolean): number {
   }, [runs, length]);
 
   return seconds;
+}
+
+export function useHash(): string {
+  return useSyncExternalStore(
+    (changed) => {
+      addEventListener("hashchange", changed);
+      return () => removeEventListener("hashchange", changed);
+    },
+    () => location.hash,
+  );
+}
+
+/** Loads a data file once, when it is first wanted. */
+export function useData<T>(file: string, wanted: boolean) {
+  const [data, setData] = useState<T>();
+  const [failed, setFailed] = useState(false);
+  const needed = wanted && !data;
+  useEffect(() => {
+    if (!needed) return;
+    setFailed(false);
+    load<T>(file).then(setData, () => setFailed(true));
+  }, [file, needed]);
+  return { data, failed };
 }
