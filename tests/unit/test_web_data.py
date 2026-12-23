@@ -31,8 +31,13 @@ def _view(answer: str = "Ten days [1].", **changes) -> dict:
 LOOKUP = {("a.txt", "Ten days."): "0.0", ("a.txt", "Two weeks."): "0.1"}
 
 
-def _check(verified: int = 0, status: str = "completed", **claims) -> dict:
-    return {"llm_status": status, "claims_verified": verified, **claims}
+def _check(checked: int, verified: int = 0, status: str = "completed", **claims) -> dict:
+    return {"llm_status": status, "claims_checked": checked, "claims_verified": verified, **claims}
+
+
+def _checks(answer: str, verification: dict, **changes) -> list[str]:
+    run = export_web_data.build_run(_view(answer, verification=verification, **changes), LOOKUP)
+    return [s["check"] for s in run["sentences"]]
 
 
 def test_the_committed_files_are_up_to_date():
@@ -98,20 +103,51 @@ def test_a_passage_that_does_not_match_the_documents_stops_the_export():
 
 
 def test_a_doubted_claim_that_matches_no_sentence_stops_the_export():
-    view = _view(verification=_check(unsupported_claims=["Nobody wrote this."]))
+    view = _view("Leave is ten days [1].", verification=_check(1, unsupported_claims=["Nobody wrote this."]))
     with pytest.raises(ValueError, match="match no sentence"):
         export_web_data.build_run(view, LOOKUP)
 
 
-def test_sentences_the_check_never_reached_are_not_shown_as_confirmed():
-    view = _view("Ten days [1]. Two weeks [3].", verification=_check(verified=1))
-    with pytest.raises(ValueError, match="more sentences"):
-        export_web_data.build_run(view, LOOKUP)
+A, B, C = "Leave is ten days [1].", "Sick leave is two weeks [3].", "Both need early approval [1]."
+
+
+def test_a_sentence_past_the_claim_limit_is_not_shown_as_confirmed():
+    # A and B were confirmed, but A's figure is missing from its passage. C was never checked.
+    flagged = [f"{A} (not in cited evidence: 10)"]
+    assert _checks(f"{A} {B} {C}", _check(3, 2, numeric_mismatches=flagged)) == ["unconfirmed", "confirmed", "none"]
+    assert _checks(f"{A} {B} {C}", _check(3, 1, unverified_claims=[A])) == ["unconfirmed", "confirmed", "none"]
+
+
+def test_the_same_words_with_an_unchecked_citation_are_not_shown_as_confirmed():
+    assert _checks("Leave is ten days [1]. Leave is ten days [3].", _check(2, 1)) == ["none", "none"]
+
+
+def test_a_check_that_does_not_fit_the_answer_stops_the_export():
+    with pytest.raises(ValueError, match="covers 2 claims, the answer has 1"):
+        _checks(A, _check(2, 2))
+
+
+def test_text_the_check_never_sees_is_not_shown_as_confirmed():
+    refusal = "I don't have enough information in the provided documents to answer that."
+    assert _checks(refusal, _check(0, grounding="skipped", abstention_check="confirmed")) == ["none"]
+    assert _checks("No. Approval is needed first [1].", _check(1, 1)) == ["none", "confirmed"]
+    assert _checks(f"{A}\n\n> Note: about missing information.", _check(1, 1)) == ["confirmed"]
+
+
+def test_a_sentence_that_starts_with_a_figure_keeps_its_check():
+    # The agent records this claim without the leading 10.
+    assert _checks("10 days are allowed [1].", _check(1, 1)) == ["confirmed"]
+    assert _checks("10 days are allowed [1].", _check(1, unverified_claims=["days are allowed [1]."])) == ["unconfirmed"]
+
+
+def test_a_failed_runs_error_message_is_not_shown_as_confirmed():
+    message = "The agent could not complete this question: no reply"
+    assert _checks(message, _check(1, 1), status="failed") == ["none"]
 
 
 def test_a_figure_missing_from_the_passage_is_marked_even_if_the_claim_check_failed():
     claim = "Ten days [1]. (not in cited evidence: 10)"
-    view = _view(verification=_check(status="failed", numeric_mismatches=[claim]))
+    view = _view(verification=_check(1, status="failed", numeric_mismatches=[claim]))
     sentence = export_web_data.build_run(view, LOOKUP)["sentences"][0]
     assert (sentence["check"], sentence["missing"]) == ("unconfirmed", ["10"])
 
@@ -228,3 +264,26 @@ def test_a_missing_benchmark_answer_stops_the_export():
     saved["answers"].remove(next(a for a in saved["answers"] if a["mode"] == "agentic"))
     with pytest.raises(ValueError, match="one answer per approach and repeat"):
         export_web_data.build_result(saved, "test")
+
+
+def test_a_failed_response_is_saved_with_its_error_and_counts_as_wrong(tmp_path):
+    case = {"case_id": "F01", "category": "direct_factual", "repeat": 1, "llm_calls": 1, "retrieval_calls": 1}
+    records = [{**case, "mode": "standard", "latency_s": 9.5, "error": "LLMError: no reply"},
+               {**case, "mode": "agentic", "latency_s": 1.0, "error": None, "answer": "60 dollars [1].",
+                "cited_ids": ["1"], "evidence": []}]
+    environment = {"timestamp": "2026-01-01T00:00:00", "git_commit": "abc", "model_digests": {"m": "d"},
+                   "ollama_version": "1", "corpus_version": "1", "corpus_checksum": "1"}
+    (tmp_path / "config.json").write_text(json.dumps(
+        {"config": {"generator_model": "m", "top_k": 5}, "environment": environment}))
+    (tmp_path / "records.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+    (tmp_path / "fixed_retrieval.jsonl").write_text("")
+
+    saved = export_benchmark_results.export(tmp_path, None, "1.3", "1.2")
+    answered, failed = saved["answers"]
+    assert (failed["answer"], failed["error"], failed["correct"]) == ("", "LLMError: no reply", False)
+    assert (failed["seconds"], failed["model_calls"], failed["searches"]) == (9.5, 1, 1)
+    assert "error" not in answered and answered["correct"]
+
+    result = export_web_data.build_result(saved, "test")
+    assert result["approaches"]["standard"] == {"answers": 1, "correct": 0, "medianSeconds": 9.5, "modelCalls": 1.0}
+    assert result["comparisons"][0]["onlyApproachCorrect"] == 1

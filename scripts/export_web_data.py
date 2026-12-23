@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT))
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter  # noqa: E402
 
-from citations import CITE_RE, extract_citations  # noqa: E402
+from citations import CITE_RE, extract_citations, split_claims  # noqa: E402
 from evals.dataset import load_cases  # noqa: E402
 from evals.metrics import paired_comparison, percentile  # noqa: E402
 
@@ -74,8 +74,31 @@ def split_sentences(paragraph: str) -> list[str]:
 
 
 def _plain(text: str) -> str:
-    """Letters and digits only, without citations, so the same sentence matches however it was cut."""
-    return re.sub(r"\W+", "", CITE_RE.sub("", text)).lower()
+    """Letters and digits only, without citations, so the same sentence matches however it was cut.
+
+    Leading digits go too, because the agent drops them from its claims as if they were list numbers.
+    """
+    return re.sub(r"\W+", "", CITE_RE.sub("", text).lstrip("-*•0123456789. )")).lower()
+
+
+def confirmed_claims(answer: str, check: dict) -> set[str]:
+    """The claims the recorded check confirmed, before its doubts are taken out.
+
+    The recording lists the claims the check doubted and only counts the ones it
+    confirmed. It took the claims in order up to a limit and gave each one
+    exactly one outcome, so the outcomes belong to the first claims and any
+    claims left over were never checked.
+    """
+    if check.get("llm_status") != "completed" or check.get("grounding") == "skipped":  # skipped: a refusal
+        return set()
+    absent = set(check.get("absence_claims") or [])
+    body = "\n".join(line for line in answer.split("\n") if not line.strip().startswith(">"))
+    claims = [c for c in split_claims(body) if c not in absent]
+    reached = (check["claims_verified"] + len(check.get("unsupported_claims") or [])
+               + len(check.get("unverified_claims") or []))
+    if len(claims) != check["claims_checked"] or reached > len(claims):
+        raise ValueError(f"the recorded check covers {check['claims_checked']} claims, the answer has {len(claims)}")
+    return {_plain(c) for c in claims[:reached]} - {_plain(c) for c in claims[reached:]}
 
 
 def build_documents(corpus: dict, chunk_size: int, chunk_overlap: int) -> tuple[list[dict], dict]:
@@ -103,7 +126,9 @@ def build_documents(corpus: dict, chunk_size: int, chunk_overlap: int) -> tuple[
 
 def build_sentences(view: dict, passage_of: dict[str, str]) -> tuple[list[dict], list[str]]:
     """The recorded answer as sentences, plus the notes the agent appended to it."""
-    check = view.get("verification") or {}
+    # A failed run ends with an error message, and any check belongs to an earlier draft.
+    check = {} if view.get("status") == "failed" else view.get("verification") or {}
+    confirmed = confirmed_claims(view["answer"], check)
     doubted: dict[str, list[str]] = {}
     for key in ("unsupported_claims", "unverified_claims", "absence_claims"):
         for claim in check.get(key) or []:
@@ -112,7 +137,6 @@ def build_sentences(view: dict, passage_of: dict[str, str]) -> tuple[list[dict],
         figures = _NOT_IN_EVIDENCE.search(claim)
         found = [f.strip() for f in figures.group(1).split(",")] if figures else []
         doubted.setdefault(_plain(_NOT_IN_EVIDENCE.sub("", claim)), []).extend(found)
-    checked = check.get("llm_status") == "completed"
 
     sentences, notes, matched = [], [], set()
     for paragraph in filter(None, (p.strip() for p in view["answer"].split("\n"))):
@@ -122,7 +146,7 @@ def build_sentences(view: dict, passage_of: dict[str, str]) -> tuple[list[dict],
         for position, text in enumerate(split_sentences(paragraph)):
             key = _plain(text)
             item = {"text": text, "cites": [passage_of[i] for i in extract_citations(text) if i in passage_of],
-                    "check": "unconfirmed" if key in doubted else "confirmed" if checked else "none"}
+                    "check": "unconfirmed" if key in doubted else "confirmed" if key in confirmed else "none"}
             if position == 0 and sentences:
                 item["newParagraph"] = True
             if doubted.get(key):
@@ -131,9 +155,6 @@ def build_sentences(view: dict, passage_of: dict[str, str]) -> tuple[list[dict],
             sentences.append(item)
     if set(doubted) - matched:
         raise ValueError(f"claims that match no sentence: {sorted(set(doubted) - matched)}")
-    # The agent checks a limited number of claims, so never show more as confirmed than it confirmed.
-    if sum(s["check"] == "confirmed" for s in sentences) > (check.get("claims_verified") or 0):
-        raise ValueError("more sentences would show as confirmed than the agent's check confirmed")
     return sentences, notes
 
 
