@@ -4,11 +4,11 @@ import type { Approach, Comparison, Result, ResultQuestion, Score } from "./data
 const GROUP_NAMES: Record<string, string> = {
   direct_factual: "One fact to look up",
   multi_document: "Several documents",
-  version_comparison: "Comparing two versions",
-  conflicting_information: "Documents that disagree",
+  version_comparison: "Older and newer versions",
+  conflicting_information: "Documents that may disagree",
   unanswerable: "Not in the documents",
   partially_answerable: "Only partly in the documents",
-  citation_precision: "Pointing to the exact passage",
+  citation_precision: "Exact details to look up",
   false_premise: "Mistake in the question",
   two_step: "Two steps",
   regression: "A page set in two columns",
@@ -89,6 +89,13 @@ export function differenceSentence(c: Comparison, approaches: readonly Approach[
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const seconds = (n: number) => `${n.toFixed(2)}\u00a0s`;
+
+/** The median waits of the two approaches in a comparison. */
+export function timeSentence(c: Comparison, result: Result, approaches: readonly Approach[]): string {
+  const wait = (id: string) => seconds(result.approaches[id]!.medianSeconds);
+  return `A typical answer took ${nameOf(approaches, c.approach)} ${wait(c.approach)}, against ${wait(c.against)} for ${
+    nameOf(approaches, c.against)}.`;
+}
 
 export function describeScore(score: ResultQuestion["approaches"][string]): string {
   return `right in ${score.correct} of ${score.answers} runs, ${seconds(score.medianSeconds)}, ${

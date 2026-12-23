@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ResultsData } from "./data.ts";
-import { differenceSentence, groupQuestions, headline } from "./results.ts";
+import { differenceSentence, groupQuestions, headline, timeSentence } from "./results.ts";
 import { NumbersTable } from "./NumbersTable.tsx";
 import { WaitChart } from "./WaitChart.tsx";
 
@@ -17,13 +17,13 @@ export function ResultsView({ data, races, repo }: Props) {
     <>
       <div className="intro finding">
         <h1>{headline(comparison, result.questions.length)}</h1>
-        <p className="result">{differenceSentence(comparison, approaches)}</p>
+        <p className="result">{differenceSentence(comparison, approaches)} {timeSentence(comparison, result, approaches)}</p>
       </div>
       <div className="reading">
         {table ? <p>Each approach answered every question {result.repeats} times.</p> : (
           <p>
-            Each row is one question, and further right is a longer wait. A crossed-out mark was wrong in most of
-            its {result.repeats} runs. Point to a row or tap it for details.
+            Each row is one question, and further right is a longer wait. Groups where right answers differ most come first.
+            A crossed-out mark was wrong in most of its {result.repeats} runs. Point to a row or tap it for details.
             {races.length > 0 && " Underlined questions open their race."}
           </p>
         )}
@@ -34,7 +34,10 @@ export function ResultsView({ data, races, repo }: Props) {
       <div className="about">
         <p>
           Each mark is the median of {result.repeats} runs on one Mac with {result.model}. Answers were scored by matching key
-          facts, not read by a person. The likely range covers only the choice of questions, not scoring mistakes.
+          facts, not read by a person, so one that contradicts itself can still count as right.
+        </p>
+        <p>
+          The likely range is a 95% range from redrawing the questions at random. It doesn't cover scoring mistakes.
         </p>
         <p>
           The agent's main bug was found, fixed and tested again on these same questions, which may flatter it. The groups are

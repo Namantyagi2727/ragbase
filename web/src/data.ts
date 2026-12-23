@@ -18,7 +18,8 @@ export interface Step {
 export interface Sentence {
   text: string;
   cites: string[];
-  /** What the approach's own check said. "none" means it ran no check. */
+  /** What the approach's own check said. "none": nothing, because no check ran, it stopped before this sentence, or the
+   *  sentence is a refusal, which makes no claim to confirm. */
   check: "none" | "confirmed" | "unconfirmed";
   missing?: string[];
   newParagraph?: boolean;

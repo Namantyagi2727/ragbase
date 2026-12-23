@@ -7,6 +7,11 @@ export function stepAt(run: Run, seconds: number): Step | undefined {
   return run.steps.findLast((step) => step.start <= seconds) ?? run.steps[0];
 }
 
+/** Whether the approach checked its answer in this run, whatever the check found. */
+export function ranCheck(run: Run): boolean {
+  return run.steps.some((step) => step.kind === "check" || step.kind === "check again");
+}
+
 /** Searches that have started by a moment. */
 export function searchesStarted(run: Run, seconds: number): Step[] {
   return run.steps.filter((step) => step.searches && step.start <= seconds);

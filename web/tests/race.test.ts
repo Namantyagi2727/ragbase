@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { RaceData, Sentence } from "../src/data.ts";
-import { cutDocument, documentsOf, firstCited, foundBy, isHighlighted, resultSentence, searchesStarted, splitCitations, stepAt, timesAsLong } from "../src/race.ts";
+import { cutDocument, documentsOf, firstCited, foundBy, isHighlighted, ranCheck, resultSentence, searchesStarted, splitCitations, stepAt, timesAsLong } from "../src/race.ts";
 
 const data = JSON.parse(readFileSync(new URL("../public/data/race.json", import.meta.url), "utf8")) as RaceData;
 const run = (question: string, approach: string) => data.questions.find((q) => q.id === question)!.runs[approach]!;
@@ -40,6 +40,13 @@ test("a second search counts as another sweep even when it finds nothing new", (
   assert.equal(searchesStarted(agent, 1).length, 1);
   assert.equal(searchesStarted(agent, agent.seconds).length, 2);
   assert.equal(foundBy(agent, 1).length, foundBy(agent, agent.seconds).length);
+});
+
+test("a run counts as checked when a check ran, even if no sentence has a result", () => {
+  assert.equal(ranCheck(run("M01", "agentic")), false);
+  assert.equal(ranCheck(run("U01", "standard")), false);
+  const agent = run("F01", "agentic");
+  assert.equal(ranCheck({ ...agent, sentences: agent.sentences.map((s) => ({ ...s, check: "none" as const })) }), true);
 });
 
 test("cutting a document keeps every character, and used wins where passages overlap", () => {

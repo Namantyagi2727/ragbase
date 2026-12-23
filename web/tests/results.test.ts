@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Comparison, RaceData, ResultsData } from "../src/data.ts";
 import { viewAt } from "../src/race.ts";
-import { describeScore, differenceSentence, groupQuestions, headline, onlyRight, timeTicks } from "../src/results.ts";
+import { describeScore, differenceSentence, groupQuestions, headline, onlyRight, timeSentence, timeTicks } from "../src/results.ts";
 
 const read = (file: string) => JSON.parse(readFileSync(new URL(`../public/data/${file}`, import.meta.url), "utf8"));
 const { approaches, results } = read("results.json") as ResultsData;
@@ -30,6 +30,15 @@ test("a verdict that names a winner is used as it stands", () => {
     "and the likely range runs from 15 points less to 0.4 points less, so the single search was right more often.");
   assert.equal(headline(lost, 42), "The single search was right more often");
   assert.match(sentence(0.12, 0.03, 0.2, "Agent was right more often"), /from 3 points more to 20 points more, so the agent was right more often\.$/);
+});
+
+test("the time sentence gives both medians, whichever is longer", () => {
+  assert.equal(timeSentence(comparison, result, approaches),
+    `A typical answer took the agent ${result.approaches.agentic!.medianSeconds.toFixed(2)}\u00a0s, against ${
+      result.approaches.standard!.medianSeconds.toFixed(2)}\u00a0s for the single search.`);
+  const { agentic, standard } = result.approaches;
+  const swapped = { ...result, approaches: { agentic: { ...agentic!, medianSeconds: 0.5 }, standard: { ...standard!, medianSeconds: 2 } } };
+  assert.equal(timeSentence(comparison, swapped, approaches), "A typical answer took the agent 0.50\u00a0s, against 2.00\u00a0s for the single search.");
 });
 
 test("the headline counts the questions where both came out the same", () => {

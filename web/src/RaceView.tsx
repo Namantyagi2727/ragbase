@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { RaceData } from "./data.ts";
 import { QuestionPicker } from "./QuestionPicker.tsx";
 import { resultSentence } from "./race.ts";
@@ -8,7 +8,11 @@ export function RaceView({ data, asked }: { data: RaceData; asked: string | unde
   const { questions, recorded, benchmark } = data;
   const question = questions.find((q) => q.id === asked) ?? questions[0]!;
   const [replay, setReplay] = useState({ id: question.id, times: 0 });
+  if (replay.id !== question.id) setReplay({ id: question.id, times: 0 });
   const times = replay.id === question.id ? replay.times : 0;
+  useEffect(() => {
+    if (asked && asked !== question.id) history.replaceState(null, "", `#race-${question.id}`);
+  }, [asked, question.id]);
   const day = new Date(recorded.date).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   return (
     <>
@@ -29,11 +33,12 @@ export function RaceView({ data, asked }: { data: RaceData; asked: string | unde
           <p>
             These {questions.length} questions were picked to show different behaviour, not to keep score. For
             all {benchmark.questions}, and how they were scored, see the <a href="#results">results of the full test</a>.
+            The sentence at the top compares each approach's median time.
           </p>
           <p>
             Recorded on {day} with {recorded.model} on {recorded.machine}. The company and its documents are made up. The
             single search always ran first, and only its total time was recorded, so its passages light up as soon as it
-            starts. The agent's own closing warnings are shown as dotted lines instead of text.
+            starts. The warnings the agent adds after its answers are left out here.
           </p>
         </div>
       </Race>

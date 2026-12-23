@@ -167,6 +167,11 @@ thead th { position: sticky; top: 0; vertical-align: bottom; padding-block: 0.8r
   .race { grid-template-columns: minmax(0, 1.65fr) minmax(24rem, 1fr); }
   aside { position: sticky; top: 1rem; align-self: start; }
 }
+@media (max-width: 380px) {
+  table { padding-inline: 0.75rem; font-size: 0.85rem; }
+  thead th { font-size: 0.8rem; }
+  td, thead th + th { padding-left: 0.5rem; }
+}
 @media (max-width: 600px) {
   /* On a phone the first answer comes before the line about opening it. */
   .hint + .lane { order: -1; }

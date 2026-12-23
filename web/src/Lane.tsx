@@ -1,6 +1,6 @@
 import type { Approach, Doc, Run, Step } from "./data.ts";
 import { Library } from "./Library.tsx";
-import { foundBy, isHighlighted, searchesStarted, splitCitations, stepAt } from "./race.ts";
+import { foundBy, isHighlighted, ranCheck, searchesStarted, splitCitations, stepAt } from "./race.ts";
 import { TimeStroke } from "./TimeStroke.tsx";
 
 const DOING: Record<Step["kind"], string> = {
@@ -62,7 +62,7 @@ export function Lane({ approach, run, docs, seconds, longest, picked, onPick }: 
             {count(run.searches, "search", "searches")}, {count(run.modelCalls, "model call", "model calls")}.
             {run.sentences.some((s) => s.check === "unconfirmed") &&
               " Dotted lines mark what its own check couldn't confirm."}
-            {run.sentences.every((s) => s.check === "none") &&
+            {!ranCheck(run) &&
               (approach.id === "agentic" ? " It skipped its check." : " It doesn't check its answer.")}
           </p>
         </div>

@@ -26,12 +26,19 @@ export function App() {
     document.title = results ? "Results of the full test. RAGBase" : "When is an AI agent worth it? RAGBase";
     if (last.current === results) return;
     last.current = results;
-    // Coming back from a race that was opened in the results returns to the same row.
-    const from = history.state as { row: string; y: number } | null;
-    const row = from && document.querySelector<HTMLElement>(`a[href="${from.row}"]`);
-    (row || main.current)?.focus({ preventScroll: true });
-    scrollTo(0, row ? from.y : 0);
+    main.current?.focus({ preventScroll: true });
+    scrollTo(0, 0);
   }, [results]);
+
+  // Coming back from a race that was opened in the results returns to its row, once.
+  const drawn = results && Boolean(full.data && race.data);
+  useEffect(() => {
+    const from = history.state as { row: string; y: number } | null;
+    if (!drawn || !from) return;
+    document.querySelector<HTMLElement>(`a[href="${from.row}"]`)?.focus({ preventScroll: true });
+    scrollTo(0, from.y);
+    history.replaceState(null, "");
+  }, [drawn]);
 
   const link = (href: string, text: ReactNode, current: boolean) =>
     <a href={href} aria-current={current ? "page" : undefined}>{text}</a>;

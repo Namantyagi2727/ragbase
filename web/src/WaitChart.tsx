@@ -16,28 +16,32 @@ export function WaitChart({ groups, approaches, races }: Props) {
   const current = rows.find((q) => q.id === active);
   // Near the bottom of the window, the details open above their row.
   const [above, setAbove] = useState(false);
+  const last = useRef(rows[0]!.id);
   const show = (row: HTMLElement) => {
-    setActive(row.dataset.row);
+    last.current = row.dataset.row!;
+    setActive(last.current);
     setAbove(row.getBoundingClientRect().bottom > innerHeight - 110);
   };
 
-  // The chart is one stop for the Tab key. Arrow keys move from row to row.
+  // The chart is one stop for the Tab key. Arrow keys move from row to row and take the focus along,
+  // so that Enter and Tab carry on from the highlighted row.
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") return setActive(undefined);
     const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (!move) return;
     e.preventDefault();
-    const next = rows[Math.min(Math.max(rows.findIndex((q) => q.id === active) + move, 0), rows.length - 1)]!;
+    const next = rows[Math.min(Math.max(rows.findIndex((q) => q.id === last.current) + move, 0), rows.length - 1)]!;
     const row = chart.current!.querySelector<HTMLElement>(`[data-row="${next.id}"]`)!;
     row.scrollIntoView({ block: "nearest" });
     show(row);
+    (row.querySelector("a") ?? row).focus({ preventScroll: true });
   };
 
   return (
     <div className="sheet-of-paper chart" ref={chart} tabIndex={0} role="group" onKeyDown={onKeyDown}
       style={{ "--steps": ticks.length - 1 } as CSSProperties}
       aria-label="Waiting time for every question. Use the up and down arrow keys to hear each row."
-      onFocus={(e) => { if (e.target === e.currentTarget && e.target.matches(":focus-visible")) setActive(active ?? rows[0]?.id); }}
+      onFocus={(e) => { if (e.target === e.currentTarget && e.target.matches(":focus-visible")) setActive(last.current); }}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setActive(undefined); }}
       onPointerLeave={(e) => { if (e.pointerType === "mouse") setActive(undefined); }}>
       <div className="axis">
@@ -48,21 +52,24 @@ export function WaitChart({ groups, approaches, races }: Props) {
         <section key={group.category}>
           <div className="group">
             <h2>{group.name}</h2>
-            <p>Right: {approaches.map((a) =>
-              `${a.name.toLowerCase()} ${group.totals[a.id]!.correct} of ${group.totals[a.id]!.answers}`).join(", ")}</p>
+            <p>Right: {approaches.map((a, i) =>
+              `${a.name.toLowerCase()} ${group.totals[a.id]!.correct} of ${group.totals[a.id]!.answers}${i === 0 ? " runs" : ""}`).join(", ")}</p>
           </div>
           {group.questions.map((q) => {
             const times = approaches.map((a) => q.approaches[a.id]!.medianSeconds);
             const only = onlyRight(q, approaches);
             const href = `#race-${q.id}`;
             return (
-              <div key={q.id} data-row={q.id} className={q.id === active ? "row active" : "row"}
+              <div key={q.id} data-row={q.id} tabIndex={-1} className={q.id === active ? "row active" : "row"}
                 // Not onPointerEnter: that also fires when the keyboard scrolls rows under a resting mouse.
                 onPointerMove={(e) => { if (e.pointerType === "mouse" && q.id !== active) show(e.currentTarget); }}
                 onClick={(e) => show(e.currentTarget)} onFocus={(e) => show(e.currentTarget)}>
                 <p className="asked">
                   {races.includes(q.id)
-                    ? <a href={href} onClick={() => history.replaceState({ row: href, y: scrollY }, "")}>{q.question}</a>
+                    ? <a href={href} onClick={(e) => {
+                        // Remembers the row for the way back, unless the race opens in another tab.
+                        if (!e.metaKey && !e.ctrlKey && !e.shiftKey) history.replaceState({ row: href, y: scrollY }, "");
+                      }}>{q.question}</a>
                     : q.question}
                   {only && <strong>Only {nameOf(approaches, only.id)} was right</strong>}
                 </p>
