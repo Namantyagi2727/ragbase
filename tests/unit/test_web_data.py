@@ -1,7 +1,8 @@
-"""The public page's data file: in step with the recordings, and nothing in it reworded."""
+"""The public page's data files: in step with the saved results, and nothing in them reworded."""
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 
@@ -10,6 +11,7 @@ import pytest
 from scripts import export_benchmark_results, export_web_data
 
 DATA = export_web_data.build()
+RESULTS = export_web_data.build_results()
 RECORDED = {q["case_id"]: q for q in json.loads((export_web_data.DATA / "recorded_runs.json").read_text())["questions"]}
 SAVED = json.loads(export_web_data.BENCHMARK.read_text())
 
@@ -18,8 +20,43 @@ def _squash(text: str) -> str:
     return re.sub(r"\s+", "", text)
 
 
-def test_the_committed_file_is_up_to_date():
-    assert export_web_data.OUT.read_text() == export_web_data.render(DATA)
+def _view(answer: str = "Ten days [1].", **changes) -> dict:
+    """A small recorded run with two passages, for cases the real recordings don't contain."""
+    return {"answer": answer, "trace": [], "cited_ids": ["1"], "verification": None,
+            "metrics": {"latency_s": 1.0, "llm_calls": 1, "retrieval_calls": 1},
+            "evidence": [{"eid": "1", "source": "a.txt", "text": "Ten days."},
+                         {"eid": "3", "source": "a.txt", "text": "Two weeks."}], **changes}
+
+
+LOOKUP = {("a.txt", "Ten days."): "0.0", ("a.txt", "Two weeks."): "0.1"}
+
+
+def _check(verified: int = 0, status: str = "completed", **claims) -> dict:
+    return {"llm_status": status, "claims_verified": verified, **claims}
+
+
+def test_the_committed_files_are_up_to_date():
+    for name, data in (("race.json", DATA), ("results.json", RESULTS)):
+        assert (export_web_data.OUT_DIR / name).read_text() == export_web_data.render(data)
+
+
+def test_check_passes_on_fresh_files_and_fails_on_a_stale_or_missing_one(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(export_web_data, "OUT_DIR", tmp_path)
+
+    def run(*args: str) -> int:
+        monkeypatch.setattr("sys.argv", ["export_web_data.py", *args])
+        return export_web_data.main()
+
+    assert run() == 0 and run("--check") == 0
+    results = tmp_path / "results.json"
+    results.write_text(results.read_text().replace('"correct": 104', '"correct": 105'))
+    stale = results.read_text()
+    assert run("--check") == 1
+    assert "results.json" in capsys.readouterr().err
+    assert results.read_text() == stale  # a check never writes
+    (tmp_path / "race.json").unlink()
+    assert run("--check") == 1
+    assert "race.json" in capsys.readouterr().err
 
 
 def test_answers_are_the_recorded_words_in_the_recorded_order():
@@ -54,7 +91,84 @@ def test_sentences_the_agents_check_doubted_are_marked():
     assert {s["check"] for s in runs["M01"]["sentences"]} == {"none"}  # simple route: no check ran
 
 
+def test_a_passage_that_does_not_match_the_documents_stops_the_export():
+    view = _view(evidence=[{"eid": "1", "source": "a.txt", "text": "Eleven days."}])
+    with pytest.raises(ValueError, match="does not match the documents"):
+        export_web_data.build_run(view, LOOKUP)
+
+
+def test_a_doubted_claim_that_matches_no_sentence_stops_the_export():
+    view = _view(verification=_check(unsupported_claims=["Nobody wrote this."]))
+    with pytest.raises(ValueError, match="match no sentence"):
+        export_web_data.build_run(view, LOOKUP)
+
+
+def test_sentences_the_check_never_reached_are_not_shown_as_confirmed():
+    view = _view("Ten days [1]. Two weeks [3].", verification=_check(verified=1))
+    with pytest.raises(ValueError, match="more sentences"):
+        export_web_data.build_run(view, LOOKUP)
+
+
+def test_a_figure_missing_from_the_passage_is_marked_even_if_the_claim_check_failed():
+    claim = "Ten days [1]. (not in cited evidence: 10)"
+    view = _view(verification=_check(status="failed", numeric_mismatches=[claim]))
+    sentence = export_web_data.build_run(view, LOOKUP)["sentences"][0]
+    assert (sentence["check"], sentence["missing"]) == ("unconfirmed", ["10"])
+
+
+def test_an_unknown_trace_step_stops_the_export():
+    with pytest.raises(ValueError, match="unknown step in the trace: dream"):
+        export_web_data.build_run(_view(trace=[{"node": "dream", "data": {}, "elapsed_s": 0.5}]), LOOKUP)
+
+
+def test_a_repeated_search_that_finds_nothing_new_is_still_shown():
+    def search(end: float, new: int, added: list[str]) -> dict:
+        return {"node": "retrieve", "elapsed_s": end,
+                "data": {"searches": [{"sources": ["a.txt"], "new": new}], "added": added}}
+    steps = export_web_data.build_run(_view(trace=[search(0.5, 2, ["1", "3"]), search(0.8, 0, [])]), LOOKUP)["steps"]
+    assert steps[1] == {"start": 0.5, "end": 0.8, "kind": "search", "found": [],
+                        "searches": [{"documents": ["a.txt"], "new": 0}]}
+    assert steps[0]["found"] == ["0.0", "0.1"]
+
+
+@pytest.mark.parametrize("change", [lambda order: order[1:], lambda order: [*order, order[0]]])
+def test_page_order_must_list_every_question_once(change, tmp_path, monkeypatch):
+    curation = json.loads(export_web_data.CURATION.read_text())
+    curation["page_order"] = change(curation["page_order"])
+    edited = tmp_path / "curation.json"
+    edited.write_text(json.dumps(curation))
+    monkeypatch.setattr(export_web_data, "CURATION", edited)
+    with pytest.raises(ValueError, match="page_order"):
+        export_web_data.build()
+
+
+def test_overlapping_passages_keep_their_own_place():
+    text = "one two three four five six seven eight nine ten eleven twelve"
+    documents, lookup = export_web_data.build_documents(
+        {"documents": [{"source": "a.txt", "sections": [{"text": text}]}]}, chunk_size=20, chunk_overlap=8)
+    passages = documents[0]["passages"]
+    assert any(b["start"] < a["end"] for a, b in zip(passages, passages[1:], strict=False))
+    assert {lookup[("a.txt", text[p["start"]:p["end"]])] for p in passages} == {p["id"] for p in passages}
+    assert passages[-1]["end"] == len(text)
+
+
+def test_a_short_last_passage_is_not_placed_inside_an_earlier_one():
+    text = "aa bb cc dd ee ff bb"
+    documents, _ = export_web_data.build_documents(
+        {"documents": [{"source": "a.txt", "sections": [{"text": text}]}]}, chunk_size=17, chunk_overlap=0)
+    assert [(p["start"], p["end"]) for p in documents[0]["passages"]] == [(0, 17), (18, 20)]
+
+
+def test_a_citation_of_two_passages_points_to_both():
+    sentences = export_web_data.build_run(_view("Ten days or two weeks. [1, 3] Ask first."), LOOKUP)["sentences"]
+    assert [(s["text"], s["cites"]) for s in sentences] == [
+        ("Ten days or two weeks. [1, 3]", ["0.0", "0.1"]), ("Ask first.", [])]
+
+
 @pytest.mark.parametrize(("text", "expected"), [
+    ("Ten days. [1][3] Ask first.", ["Ten days. [1][3]", "Ask first."]),
+    ("Ten days. [1] [3] Ask first.", ["Ten days. [1] [3]", "Ask first."]),
+    ("Ten days. [1; 3] Ask first.", ["Ten days. [1; 3]", "Ask first."]),
     ("It is 60 dollars [1]. It was 45. [2]", ["It is 60 dollars [1].", "It was 45. [2]"]),
     ("From 0.02 to 0.07 percent. [1]", ["From 0.02 to 0.07 percent. [1]"]),
     ('He said "yes." Then left', ['He said "yes."', "Then left"]),
@@ -74,3 +188,42 @@ def test_benchmark_figures_match_the_published_evaluation():
 def test_saved_benchmark_names_its_model_and_scoring():
     assert SAVED["model_digest"] and SAVED["commit"] and SAVED["scoring"]["labels"] == "1.3"
     assert len(SAVED["answers"]) == 378 and export_benchmark_results.m.SCORING_VERSION == SAVED["scoring"]["scorer"]
+
+
+def test_results_agree_with_the_race_page_and_with_their_own_questions():
+    result, benchmark = RESULTS["results"][0], DATA["benchmark"]
+    comparison = result["comparisons"][0]
+    assert result["approaches"] == benchmark["approaches"] and len(result["questions"]) == benchmark["questions"]
+    assert (comparison["same"], comparison["onlyApproachCorrect"], comparison["onlyAgainstCorrect"]) == (
+        benchmark["same"], benchmark["onlyAgentCorrect"], benchmark["onlySearchCorrect"])
+    for mode, total in result["approaches"].items():
+        assert sum(q["approaches"][mode]["correct"] for q in result["questions"]) == total["correct"]
+        assert all(q["approaches"][mode]["answers"] == result["repeats"] for q in result["questions"])
+
+
+def test_the_benchmark_shows_no_clear_difference():
+    comparison = RESULTS["results"][0]["comparisons"][0]
+    assert comparison["difference"] == round((99 - 104) / 126, 3)
+    assert comparison["low"] < comparison["difference"] < comparison["high"]
+    assert comparison["low"] < 0 < comparison["high"] and comparison["verdict"] == "no clear difference"
+
+
+@pytest.mark.parametrize(("low", "high", "expected"), [
+    (-0.1, 0.1, "no clear difference"), (0.0, 0.2, "no clear difference"), (-0.2, 0.0, "no clear difference"),
+    (0.01, 0.2, "Agent was right more often"), (-0.2, -0.01, "Single search was right more often"),
+])
+def test_a_winner_is_named_only_when_the_range_leaves_out_zero(low, high, expected):
+    assert export_web_data.verdict(low, high, "Agent", "Single search") == expected
+
+
+def test_the_range_repeats_exactly_and_is_a_point_when_every_question_agrees():
+    differences = [1.0, 0.0, -1 / 3, 0.0, 2 / 3]
+    assert export_web_data.difference_range(differences) == export_web_data.difference_range(differences)
+    assert export_web_data.difference_range([0.5] * 10) == (0.5, 0.5)
+
+
+def test_a_missing_benchmark_answer_stops_the_export():
+    saved = copy.deepcopy(SAVED)
+    saved["answers"].remove(next(a for a in saved["answers"] if a["mode"] == "agentic"))
+    with pytest.raises(ValueError, match="one answer per approach and repeat"):
+        export_web_data.build_result(saved, "test")

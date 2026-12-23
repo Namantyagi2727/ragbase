@@ -1,20 +1,27 @@
 """
-scripts/export_web_data.py — Build the public page's data file from the recorded runs.
+scripts/export_web_data.py — Build the public page's data files from saved results.
 
-    python scripts/export_web_data.py            # writes web/public/data/race.json
-    python scripts/export_web_data.py --check    # fails if that file is out of date
+    python scripts/export_web_data.py            # writes web/public/data/race.json and results.json
+    python scripts/export_web_data.py --check    # fails if either file is missing or out of date
 
-Reads showcase/data/recorded_runs.json, showcase/data/corpus.json,
-showcase/curation.json and the saved benchmark answers in evals/published/. No model, index or network is used. Answers, passages
-and timings are copied from the recordings; this script only cuts the documents
+race.json replays the recorded runs. It reads showcase/data/recorded_runs.json,
+showcase/data/corpus.json and showcase/curation.json. Answers, passages and
+timings are copied from the recordings; this script only cuts the documents
 into the same passages the search used, splits answers into sentences, and
 turns the agent's trace into timed steps. It stops if a recorded passage does
 not match the documents exactly.
+
+results.json holds the full benchmark question by question. It reads the saved
+answers in evals/published/ and the question texts in evals/cases.jsonl.
+
+No model, index or network is used.
 """
 
 from __future__ import annotations
 
 import json
+import math
+import random
 import re
 import sys
 from pathlib import Path
@@ -25,20 +32,28 @@ sys.path.insert(0, str(ROOT))
 from langchain_text_splitters import RecursiveCharacterTextSplitter  # noqa: E402
 
 from citations import CITE_RE, extract_citations  # noqa: E402
+from evals.dataset import load_cases  # noqa: E402
 from evals.metrics import paired_comparison, percentile  # noqa: E402
 
 DATA = ROOT / "showcase" / "data"
 CURATION = ROOT / "showcase" / "curation.json"
 BENCHMARK = ROOT / "evals" / "published" / "2026-10-15_llama3.2-3b.json"
-OUT = ROOT / "web" / "public" / "data" / "race.json"
+OUT_DIR = ROOT / "web" / "public" / "data"
 
 APPROACHES = [{"id": "standard", "name": "Single search", "color": "yellow"},
               {"id": "agentic", "name": "Agent", "color": "green"}]
 
-# A sentence ends at . ! or ? (and a closing quote), and keeps a citation that follows it: "... age 21. [1]"
-_SENTENCE_END = re.compile(r"[.!?][\"”']?(?:\s*\[\d+(?:,\s*\d+)*\])?(?=\s|$)")
-_NOT_IN_EVIDENCE = re.compile(r"\s*\(not in cited evidence: ([^)]*)\)$")
+RESAMPLES = 100_000
+SEED = 20261222
+NO_CLEAR_DIFFERENCE = "no clear difference"
+METHOD = (f"The range is a 95% percentile interval from a paired bootstrap: we redraw the questions at random "
+          f"{RESAMPLES:,} times (fixed seed {SEED}) and each time average, over the questions drawn, the share of "
+          "repeats one approach got right minus the share the other got right.")
 
+# A sentence ends at . ! or ? (and a closing quote), and keeps citations that follow it:
+# "... age 21. [1] [2, 3]"
+_SENTENCE_END = re.compile(rf"[.!?][\"”']?(?:\s*{CITE_RE.pattern})*(?=\s|$)")
+_NOT_IN_EVIDENCE = re.compile(r"\s*\(not in cited evidence: ([^)]*)\)$")
 
 _SPELLINGS = {"it": "IT", "faq": "FAQ", "brightline": "Brightline"}
 
@@ -72,10 +87,11 @@ def build_documents(corpus: dict, chunk_size: int, chunk_overlap: int) -> tuple[
         for section in doc["sections"]:
             offset = len(text) + (2 if text else 0)
             text += ("\n\n" if text else "") + section["text"]
-            cursor = 0
+            earliest = 0
             for piece in splitter.split_text(section["text"]):
-                at = section["text"].index(piece, cursor)
-                cursor = at + 1
+                at = section["text"].index(piece, earliest)
+                # The next passage can only reach back this far, so a short one isn't found too early.
+                earliest = max(at + 1, at + len(piece) - chunk_overlap)
                 pid = f"{number}.{len(passages)}"
                 passages.append({"id": pid, "start": offset + at, "end": offset + at + len(piece)})
                 lookup[(doc["source"], piece)] = pid
@@ -105,7 +121,7 @@ def build_sentences(view: dict, passage_of: dict[str, str]) -> tuple[list[dict],
         for position, text in enumerate(split_sentences(paragraph)):
             key = _plain(text)
             item = {"text": text, "cites": [passage_of[i] for i in extract_citations(text) if i in passage_of],
-                    "check": "none" if not checked else "unconfirmed" if key in doubted else "confirmed"}
+                    "check": "unconfirmed" if key in doubted else "confirmed" if checked else "none"}
             if position == 0 and sentences:
                 item["newParagraph"] = True
             if doubted.get(key):
@@ -114,6 +130,9 @@ def build_sentences(view: dict, passage_of: dict[str, str]) -> tuple[list[dict],
             sentences.append(item)
     if set(doubted) - matched:
         raise ValueError(f"claims that match no sentence: {sorted(set(doubted) - matched)}")
+    # The agent checks a limited number of claims, so never show more as confirmed than it confirmed.
+    if sum(s["check"] == "confirmed" for s in sentences) > (check.get("claims_verified") or 0):
+        raise ValueError("more sentences would show as confirmed than the agent's check confirmed")
     return sentences, notes
 
 
@@ -154,7 +173,11 @@ def build_steps(view: dict, passage_of: dict[str, str]) -> list[dict]:
 
 
 def build_run(view: dict, lookup: dict) -> dict:
-    passage_of = {e["eid"]: lookup[(e["source"], e["text"])] for e in view["evidence"]}
+    passage_of = {}
+    for e in view["evidence"]:
+        if (e["source"], e["text"]) not in lookup:
+            raise ValueError(f"recorded passage {e['eid']} from {e['source']} does not match the documents")
+        passage_of[e["eid"]] = lookup[(e["source"], e["text"])]
     sentences, notes = build_sentences(view, passage_of)
     return {"seconds": view["metrics"]["latency_s"], "modelCalls": view["metrics"]["llm_calls"],
             "searches": view["metrics"]["retrieval_calls"], "found": list(passage_of.values()),
@@ -162,22 +185,22 @@ def build_run(view: dict, lookup: dict) -> dict:
             "sentences": sentences, "notes": notes}
 
 
+def figures(answers: list[dict]) -> dict:
+    return {"answers": len(answers), "correct": sum(r["correct"] for r in answers),
+            "medianSeconds": percentile([r["seconds"] for r in answers], 50),
+            "modelCalls": round(sum(r["model_calls"] for r in answers) / len(answers), 1)}
+
+
 def build_benchmark(saved: dict) -> dict:
     """The full test in a few figures. A question counts as correct when most of its repeats were."""
     rows = [{**a, "keyword_correct": a["correct"]} for a in saved["answers"]]
     pairs = paired_comparison(rows, "agentic", "standard")
 
-    def figures(mode: str) -> dict:
-        mine = [r for r in rows if r["mode"] == mode]
-        return {"answers": len(mine), "correct": sum(r["correct"] for r in mine),
-                "medianSeconds": percentile([r["seconds"] for r in mine], 50),
-                "modelCalls": round(sum(r["model_calls"] for r in mine) / len(mine), 1)}
-
     return {"source": str(BENCHMARK.relative_to(ROOT)), "date": saved["date"], "model": saved["model"],
             "questions": len({r["case_id"] for r in rows}), "repeats": len({r["repeat"] for r in rows}),
             "same": len(pairs["ties_both_right"]) + len(pairs["ties_both_wrong"]),
             "onlyAgentCorrect": len(pairs["wins"]), "onlySearchCorrect": len(pairs["losses"]),
-            "approaches": {a["id"]: figures(a["id"]) for a in APPROACHES}}
+            "approaches": {a["id"]: figures([r for r in rows if r["mode"] == a["id"]]) for a in APPROACHES}}
 
 
 def build() -> dict:
@@ -188,7 +211,7 @@ def build() -> dict:
     documents, lookup = build_documents(corpus, prov["retrieval"]["chunk_size"], prov["retrieval"]["chunk_overlap"])
     curated = {q["case_id"]: q for q in curation["questions"]}
     by_id = {q["case_id"]: q for q in recorded["questions"]}
-    if set(curation["page_order"]) != set(by_id):
+    if sorted(curation["page_order"]) != sorted(by_id):
         raise ValueError("page_order in curation.json must list every recorded question once")
     questions = [{"id": cid, "title": curated[cid]["title"], "question": by_id[cid]["question"],
                   "checkedAnswer": by_id[cid]["reference_answer"], "takeaway": curated[cid]["takeaway"],
@@ -200,20 +223,80 @@ def build() -> dict:
             "approaches": APPROACHES, "documents": documents, "questions": questions}
 
 
+def difference_range(differences: list[float]) -> tuple[float, float]:
+    """95% range for the mean of per-question differences: a bootstrap over questions."""
+    rng = random.Random(SEED)
+    count = len(differences)
+    means = [math.fsum(rng.choices(differences, k=count)) / count for _ in range(RESAMPLES)]
+    return percentile(means, 2.5) + 0.0, percentile(means, 97.5) + 0.0  # + 0.0 turns -0.0 into 0.0
+
+
+def verdict(low: float, high: float, approach: str, against: str) -> str:
+    """The only place that may name a winner, and only when the range leaves out zero."""
+    if low <= 0 <= high:
+        return NO_CLEAR_DIFFERENCE
+    return f"{approach if low > 0 else against} was right more often"
+
+
+def build_result(saved: dict, source: str) -> dict:
+    """One benchmark run of one model, question by question."""
+    ids = [a["id"] for a in APPROACHES]
+    names = {a["id"]: a["name"] for a in APPROACHES}
+    rows = [{**a, "keyword_correct": a["correct"]} for a in saved["answers"] if a["mode"] in ids]
+    repeats = {r["repeat"] for r in rows}
+    by_question: dict[str, dict[str, list[dict]]] = {}
+    for row in rows:
+        by_question.setdefault(row["case_id"], {i: [] for i in ids})[row["mode"]].append(row)
+    for cid, runs in by_question.items():
+        if any(sorted(r["repeat"] for r in runs[i]) != sorted(repeats) for i in ids):
+            raise ValueError(f"{cid} does not have one answer per approach and repeat")
+
+    def compare(approach: str, against: str) -> dict:
+        pairs = paired_comparison(rows, approach, against)
+        differences = [(sum(r["correct"] for r in runs[approach]) - sum(r["correct"] for r in runs[against]))
+                       / len(repeats) for runs in by_question.values()]
+        low, high = difference_range(differences)
+        return {"approach": approach, "against": against,
+                "same": len(pairs["ties_both_right"]) + len(pairs["ties_both_wrong"]),
+                "onlyApproachCorrect": len(pairs["wins"]), "onlyAgainstCorrect": len(pairs["losses"]),
+                "difference": round(math.fsum(differences) / len(differences), 3) + 0.0, "low": low, "high": high,
+                "verdict": verdict(low, high, names[approach], names[against])}
+
+    cases = [c for c in load_cases(labels=saved["scoring"]["labels"]) if c.id in by_question]
+    if len(cases) != len(by_question):
+        raise ValueError(f"unknown questions: {sorted(set(by_question) - {c.id for c in cases})}")
+    return {"source": source, "date": saved["date"],
+            "model": saved["model"], "modelDigest": saved["model_digest"], "scoring": saved["scoring"],
+            "repeats": len(repeats),
+            "approaches": {i: figures([r for r in rows if r["mode"] == i]) for i in ids},
+            "comparisons": [compare(i, ids[0]) for i in ids[1:]],
+            "questions": [{"id": c.id, "category": c.category, "question": c.question,
+                           "approaches": {i: figures(by_question[c.id][i]) for i in ids}} for c in cases]}
+
+
+def build_results() -> dict:
+    """The full benchmark. `results` has one entry per run, so more models are more entries."""
+    saved = json.loads(BENCHMARK.read_text())
+    return {"method": METHOD, "approaches": APPROACHES,
+            "results": [build_result(saved, str(BENCHMARK.relative_to(ROOT)))]}
+
+
 def render(data: dict) -> str:
     return json.dumps(data, indent=1, ensure_ascii=False) + "\n"
 
 
 def main() -> int:
-    text = render(build())
+    files = {"race.json": render(build()), "results.json": render(build_results())}
     if "--check" in sys.argv[1:]:
-        if not OUT.exists() or OUT.read_text() != text:
-            print(f"{OUT.relative_to(ROOT)} is out of date. Run: python scripts/export_web_data.py", file=sys.stderr)
-            return 1
-        return 0
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(text)
-    print(f"Wrote {OUT.relative_to(ROOT)} ({len(text) // 1024} KB)")
+        stale = [name for name, text in files.items()
+                 if not (OUT_DIR / name).exists() or (OUT_DIR / name).read_text() != text]
+        if stale:
+            print(f"Out of date: {', '.join(stale)}. Run: python scripts/export_web_data.py", file=sys.stderr)
+        return 1 if stale else 0
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        (OUT_DIR / name).write_text(text)
+        print(f"Wrote {OUT_DIR / name} ({len(text) // 1024} KB)")
     return 0
 
 
