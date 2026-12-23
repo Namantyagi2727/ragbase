@@ -38,6 +38,7 @@ header { display: flex; justify-content: space-between; padding: 1rem 0; }
 .intro { display: grid; gap: 0.5rem 3rem; padding: 0.5rem 0 1.25rem; }
 h1 { font-size: clamp(2.1rem, 3.5vw, 3.2rem); line-height: 1.05; letter-spacing: -0.02em; font-weight: 750; text-wrap: balance; }
 .intro p { max-width: 62ch; }
+.intro .result { max-width: 34em; margin-top: 0.6rem; font-size: clamp(1.1rem, 1.5vw, 1.3rem); line-height: 1.35; font-weight: 550; text-wrap: pretty; }
 
 .ask { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 2rem;
   padding: 0.9rem 0; border-top: 1.5px solid var(--ink); }
@@ -84,19 +85,18 @@ mark.found { --marker-soft: color-mix(in srgb, var(--marker) 60%, white); backgr
 .answer { position: relative; max-width: 72ch; }
 .doing { position: absolute; color: var(--quiet); }
 .said { font-size: 1.06rem; line-height: 1.6; }
-.said a, .said .doubted { text-decoration: none; }
-.said a { cursor: pointer; }
+.said [role="button"] { cursor: pointer; }
+.said b { font-weight: 700; text-decoration: underline solid 1.5px var(--ink); text-underline-offset: 0.3em; }
 .said .backed { background: var(--marker); padding: 0.1em 0.15em; margin: 0 -0.15em; border-radius: 3px 5px 2px 6px;
   -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .said .doubted { text-decoration: underline dotted 1.5px var(--quiet); text-underline-offset: 0.3em; }
-.said a:hover, .said a[aria-current] { text-decoration: underline solid 2px var(--ink); text-underline-offset: 0.3em; }
-.reader b { font-weight: 700; text-decoration: underline solid 2px; text-underline-offset: 0.2em; }
+.said [role="button"]:hover, .said [aria-current] { text-decoration: underline solid 2px var(--ink); text-underline-offset: 0.3em; }
 .break { display: block; height: 0.5rem; }
 .work { color: var(--quiet); font-size: 0.95rem; margin-top: 0.25rem; }
 
 .after { display: grid; gap: 0.35rem; max-width: 72ch; padding-top: 1rem; border-top: 1.5px solid var(--ink); }
 .about { display: grid; gap: 0.6rem; max-width: 72ch; margin-top: 0.5rem; color: var(--quiet); }
-.quiet { color: var(--quiet); }
+.quiet, .hint { color: var(--quiet); }
 
 .reader-top { display: grid; gap: 0.35rem; padding-bottom: 0.8rem; }
 .tabs { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; }
@@ -114,12 +114,13 @@ dialog::backdrop { background: rgb(31 35 40 / 0.5); }
 .close { justify-self: start; }
 
 @media (min-width: 1000px) {
-  .intro { grid-template-columns: max-content minmax(0, 33rem); justify-content: space-between; align-items: center; }
+  .intro { grid-template-columns: minmax(0, 1.65fr) minmax(24rem, 1fr); column-gap: 2.5rem; align-items: end; }
   .race { grid-template-columns: minmax(0, 1.65fr) minmax(24rem, 1fr); }
   aside { position: sticky; top: 1rem; align-self: start; }
-  .page { max-height: calc(100dvh - 8rem); }
 }
 @media (max-width: 600px) {
+  /* On a phone the first answer comes before the line about opening it. */
+  .hint + .lane { order: -1; }
   .lane-top { grid-template-columns: 1fr; gap: 0.35rem; }
 }
 @media (prefers-reduced-motion: reduce) {

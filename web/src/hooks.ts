@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 export function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(
@@ -11,14 +11,14 @@ export function useMediaQuery(query: string): boolean {
   );
 }
 
-/** Counts real seconds up to `length`. Starts by itself unless the visitor prefers less motion. */
-export function useRaceClock(length: number) {
+/** Counts real seconds up to `length`. If the visitor prefers less motion, it only runs when they asked for it. */
+export function useRaceClock(length: number, asked: boolean): number {
   const calm = useMediaQuery("(prefers-reduced-motion: reduce)");
-  const [run, setRun] = useState(calm ? 0 : 1);
-  const [seconds, setSeconds] = useState(calm ? length : 0);
+  const [runs] = useState(asked || !calm);
+  const [seconds, setSeconds] = useState(runs ? 0 : length);
 
   useEffect(() => {
-    if (run === 0) return;
+    if (!runs) return;
     let frame = 0;
     const began = performance.now();
     const tick = () => {
@@ -28,8 +28,7 @@ export function useRaceClock(length: number) {
     };
     tick();
     return () => cancelAnimationFrame(frame);
-  }, [run, length]);
+  }, [runs, length]);
 
-  const replay = useCallback(() => setRun((n) => n + 1), []);
-  return { seconds, run, replay };
+  return seconds;
 }

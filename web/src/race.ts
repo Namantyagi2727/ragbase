@@ -1,4 +1,4 @@
-import type { Doc, Run, Sentence, Step } from "./data.ts";
+import type { Doc, RaceData, Run, Sentence, Step } from "./data.ts";
 
 /** The step under way at a moment, or undefined once the answer is in. */
 export function stepAt(run: Run, seconds: number): Step | undefined {
@@ -46,17 +46,9 @@ export function isHighlighted(sentence: Sentence): boolean {
   return sentence.cites.length > 0 && sentence.check !== "unconfirmed";
 }
 
-/** Figures in the sentence, leaving out years and its citation numbers. */
-export function figuresIn(sentence: Sentence): string[] {
-  return [...new Set(sentence.text.replace(/\[[\d,\s]+\]/g, " ").match(/\d+(?:[.,]\d+)*/g) ?? [])]
-    .filter((figure) => !/^(19|20)\d\d$/.test(figure));
-}
-
-/** Splits text so that every second part is one of the figures. */
-export function splitFigures(text: string, figures: readonly string[]): string[] {
-  if (figures.length === 0) return [text];
-  const any = figures.map((f) => f.replace(/\./g, "\\.")).join("|");
-  return text.split(new RegExp(`(?<![\\d.,])(${any})(?![.,]?\\d)`));
+/** Splits a sentence so that every second part is a citation number such as "[2]". */
+export function splitCitations(text: string): string[] {
+  return text.split(/(\[\d[\d,\s]*\])/);
 }
 
 export function documentsOf(sentence: Sentence, docs: readonly Doc[]): Doc[] {
@@ -66,4 +58,19 @@ export function documentsOf(sentence: Sentence, docs: readonly Doc[]): Doc[] {
 export function firstCited(run: Run): number | undefined {
   const index = run.sentences.findIndex((s) => s.cites.length > 0);
   return index < 0 ? undefined : index;
+}
+
+/** How long the agent took, as a multiple of the single search. */
+export function timesAsLong(ratio: number): string {
+  const rounded = ratio < 1.75 ? Math.round(ratio * 10) / 10 : Math.round(ratio * 2) / 2;
+  if (rounded === 1) return "about as long";
+  return rounded === 2 ? "about twice as long" : `about ${rounded} times as long`;
+}
+
+/** The full test's result in one sentence. */
+export function resultSentence({ questions, verdict, approaches }: RaceData["benchmark"]): string {
+  const test = `the full test of ${questions} questions`;
+  const correct = verdict === "no clear difference" ? `In ${test} there was ${verdict} in correct answers`
+    : `The ${verdict[0]!.toLowerCase()}${verdict.slice(1)} in ${test}`;
+  return `${correct}, and the agent took ${timesAsLong(approaches.agentic!.medianSeconds / approaches.standard!.medianSeconds)}.`;
 }

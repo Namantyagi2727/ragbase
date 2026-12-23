@@ -55,6 +55,8 @@ export interface RaceData {
     same: number;
     onlyAgentCorrect: number;
     onlySearchCorrect: number;
+    /** "no clear difference", or a sentence such as "Agent was right more often". */
+    verdict: string;
     approaches: Record<string, { answers: number; correct: number; medianSeconds: number; modelCalls: number }>;
   };
   approaches: Approach[];

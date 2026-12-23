@@ -1,6 +1,6 @@
 import type { Approach, Doc, Run, Step } from "./data.ts";
 import { Library } from "./Library.tsx";
-import { foundBy, isHighlighted, searchesStarted, stepAt } from "./race.ts";
+import { foundBy, isHighlighted, searchesStarted, splitCitations, stepAt } from "./race.ts";
 import { TimeStroke } from "./TimeStroke.tsx";
 
 const DOING: Record<Step["kind"], string> = {
@@ -47,8 +47,12 @@ export function Lane({ approach, run, docs, seconds, longest, picked, onPick }: 
                 <span key={i}>
                   {sentence.newParagraph && <span className="break" />}
                   {sentence.cites.length > 0 ? (
-                    <a href="#page" className={look} aria-current={picked === i || undefined}
-                      onClick={(e) => { e.preventDefault(); onPick(i); }}>{sentence.text}</a>
+                    // A real button can't wrap from line to line like text.
+                    <span role="button" tabIndex={0} className={look} aria-current={picked === i || undefined}
+                      onClick={() => onPick(i)}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(i); } }}>
+                      {splitCitations(sentence.text).map((part, n) => (n % 2 ? <b key={n}>{part}</b> : part))}
+                    </span>
                   ) : <span className={look}>{sentence.text}</span>}{" "}
                 </span>
               );
@@ -58,6 +62,8 @@ export function Lane({ approach, run, docs, seconds, longest, picked, onPick }: 
             {count(run.searches, "search", "searches")}, {count(run.modelCalls, "model call", "model calls")}.
             {run.sentences.some((s) => s.check === "unconfirmed") &&
               " Dotted lines mark what its own check couldn't confirm."}
+            {run.sentences.every((s) => s.check === "none") &&
+              (approach.id === "agentic" ? " It skipped its check." : " It doesn't check its answer.")}
           </p>
         </div>
       </div>

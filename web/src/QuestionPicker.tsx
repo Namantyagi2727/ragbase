@@ -18,12 +18,13 @@ export function QuestionPicker({ questions, current, onPick, onReplay }: Props) 
   }, [open]);
 
   return (
-    <div className="ask" ref={box}>
+    <div className="ask" ref={box}
+      onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
       <p className="question">{current.question}</p>
       <div className="ask-buttons">
         <button ref={toggle} type="button" className="primary" aria-expanded={open} aria-controls="questions"
           onClick={() => setOpen(!open)}>Pick another question</button>
-        <button type="button" onClick={onReplay}>Play again</button>
+        <button type="button" onClick={() => { setOpen(false); onReplay(); }}>Play again</button>
       </div>
       {open && (
         <ul id="questions" className="questions">
