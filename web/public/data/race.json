@@ -1,0 +1,1576 @@
+{
+ "recorded": {
+  "date": "2026-10-16",
+  "model": "llama3.2:3b",
+  "commit": "1aef28a",
+  "machine": "one Apple Silicon Mac"
+ },
+ "benchmark": {
+  "source": "evals/published/2026-10-15_llama3.2-3b.json",
+  "date": "2026-10-15",
+  "model": "llama3.2",
+  "questions": 42,
+  "repeats": 3,
+  "same": 39,
+  "onlyAgentCorrect": 1,
+  "onlySearchCorrect": 2,
+  "approaches": {
+   "standard": {
+    "answers": 126,
+    "correct": 104,
+    "medianSeconds": 0.816,
+    "modelCalls": 1.0
+   },
+   "agentic": {
+    "answers": 126,
+    "correct": 99,
+    "medianSeconds": 1.772,
+    "modelCalls": 3.4
+   }
+  }
+ },
+ "approaches": [
+  {
+   "id": "standard",
+   "name": "Single search",
+   "color": "yellow"
+  },
+  {
+   "id": "agentic",
+   "name": "Agent",
+   "color": "green"
+  }
+ ],
+ "documents": [
+  {
+   "id": "benefits_faq.txt",
+   "title": "Benefits FAQ",
+   "text": "Northwind Analytics - Benefits FAQ\n\nWhen must I enrol in health insurance? New employees must enrol within 30 days of their start date. Missing the window means waiting for the next annual enrolment period.\n\nHow much of the premium does the company pay? The company pays 80 percent of the health insurance premium for employees and 50 percent for dependants.\n\nIs dental cover included? Yes, dental cover is included in the standard health plan. Vision cover is optional and paid entirely by the employee.\n\nWhat is the retirement plan match? The company matches retirement plan contributions up to 4 percent of base salary.\n\nIs there a wellness benefit? Employees receive a wellness stipend of 50 dollars per month, paid with salary.\n\nHow much life insurance is provided? Life insurance cover equal to two times annual base salary is provided at no cost.\n",
+   "passages": [
+    {
+     "id": "0.0",
+     "start": 0,
+     "end": 504
+    },
+    {
+     "id": "0.1",
+     "start": 506,
+     "end": 853
+    }
+   ]
+  },
+  {
+   "id": "driver_safety_handbook.pdf",
+   "title": "Driver safety handbook",
+   "text": "Fleet Driver Safety Handbook - Rules for Company Vehicles Drivers aged 21 and over. A driver aged 21 or over commits an offence if their blood alcohol concentration is 0.08 percent or higher. A first offence leads to a licence revocation of at least six months and a fine. Seat belts. Seat belts must be worn by every occupant of a fleet vehicle at all times, including short trips between company sites. Phones. Handheld phone use while driving a fleet vehicle is prohibited. Hands-free calls are allowed only when the vehicle is stationary. Drivers under age 21. Drivers under age 21 are covered by the zero tolerance rule. A blood alcohol concentration from 0.02 to 0.07 percent leads to a six month licence suspension. A second violation leads to revocation for one year. Incidents. Any collision involving a fleet vehicle must be reported to the fleet coordinator within 24 hours, even if no one is injured. Lights. Headlights must be switched on whenever windscreen wipers are in use. Inspection schedule Vehicle class Check Interval Van Brakes 12 months Truck Tyres 6 months Car Lights 12 months",
+   "passages": [
+    {
+     "id": "1.0",
+     "start": 0,
+     "end": 475
+    },
+    {
+     "id": "1.1",
+     "start": 411,
+     "end": 919
+    },
+    {
+     "id": "1.2",
+     "start": 911,
+     "end": 1102
+    }
+   ]
+  },
+  {
+   "id": "employee_handbook.docx",
+   "title": "Employee handbook",
+   "text": "Employee Handbook - Northwind Analytics\nProbation\nAll new employees complete a probation period of 90 days. Probation reviews are held by the line manager before the period ends.\nWorking hours\nCore hours are 10:00 to 15:00, Monday to Friday. Outside core hours employees may arrange their schedule with their manager.\nAnnual leave\nFull-time employees accrue 1.5 days of annual leave per month, for a total of 18 days per year. Up to 5 unused days may be carried into the next year. Unused days above that are forfeited on 31 December.\nParental leave\nThe primary caregiver receives 16 weeks of fully paid parental leave. The secondary caregiver receives 4 weeks of fully paid parental leave. Leave must start within 12 months of the birth or adoption.\nRemote work\nEmployees may work remotely up to two days per week with their manager's agreement.\nConduct\nEmployees must complete the annual code of conduct training by 31 March each year.",
+   "passages": [
+    {
+     "id": "2.0",
+     "start": 0,
+     "end": 330
+    },
+    {
+     "id": "2.1",
+     "start": 318,
+     "end": 762
+    },
+    {
+     "id": "2.2",
+     "start": 751,
+     "end": 937
+    }
+   ]
+  },
+  {
+   "id": "it_security_policy.pdf",
+   "title": "IT security policy",
+   "text": "Northwind Analytics - IT Security Policy Passwords. Passwords must be at least 14 characters long and must not reuse any of the previous five passwords. Passwords must be changed immediately if a compromise is suspected. Multi-factor authentication. Multi-factor authentication is required for email, the VPN and all administrative consoles. Devices. Company laptops must use full-disk encryption. Screens must lock automatically after 5 minutes of inactivity. USB storage devices are blocked by default; exceptions require approval from the security team. Incidents. Lost or stolen devices must be reported to the IT service desk within 24 hours. Suspected phishing emails must be reported using the report button in the mail client. Training. All employees must complete security awareness training once a year. New employees must complete it within their first 30 days.",
+   "passages": [
+    {
+     "id": "3.0",
+     "start": 0,
+     "end": 459
+    },
+    {
+     "id": "3.1",
+     "start": 396,
+     "end": 872
+    }
+   ]
+  },
+  {
+   "id": "remote_work_addendum_2024.txt",
+   "title": "Remote work addendum 2024",
+   "text": "Northwind Analytics - Remote Work Addendum (2024)\n\nEffective date. This addendum takes effect on 1 June 2024 and amends the remote work section of the Employee Handbook.\n\nEligibility. Employees who have completed their probation period may work remotely up to three days per week. Employees still in probation keep the Handbook limit.\n\nLocation. Remote work must be performed from within the employee's country of employment. Working from another country requires approval from the People Team at least 30 days in advance.\n\nEquipment. Eligible remote employees receive a one-time home office stipend of 300 dollars. Company laptops used at home remain subject to the IT Security Policy.\n",
+   "passages": [
+    {
+     "id": "4.0",
+     "start": 0,
+     "end": 334
+    },
+    {
+     "id": "4.1",
+     "start": 336,
+     "end": 686
+    }
+   ]
+  },
+  {
+   "id": "travel_policy_2023.txt",
+   "title": "Travel policy 2023",
+   "text": "Northwind Analytics - Travel and Expense Policy (2023 edition)\n\nScope. This policy applies to all employees travelling on company business. It was approved by the Finance Committee and took effect on 1 January 2023.\n\nMeals. Employees may claim a daily meal allowance of 45 dollars for domestic travel. For international travel the daily allowance is 75 dollars. Alcohol is not reimbursable.\n\nLodging. Hotel stays up to 200 dollars per night are approved automatically. Stays above 200 dollars per night require written approval from the employee's manager before booking.\n\nAir travel. Economy class is required for all flights under six hours. Business class may be booked for flights of six hours or longer.\n\nGround transport. Personal car use is reimbursed at 58 cents per mile. Rental cars must be compact class unless three or more employees share the vehicle.\n\nSubmitting expenses. Expense reports must be submitted within 30 days of the end of the trip. Itemised receipts are required for any single expense above 25 dollars.\n",
+   "passages": [
+    {
+     "id": "5.0",
+     "start": 0,
+     "end": 390
+    },
+    {
+     "id": "5.1",
+     "start": 392,
+     "end": 864
+    },
+    {
+     "id": "5.2",
+     "start": 866,
+     "end": 1031
+    }
+   ]
+  },
+  {
+   "id": "travel_policy_2024.txt",
+   "title": "Travel policy 2024",
+   "text": "Northwind Analytics - Travel and Expense Policy (2024 edition)\n\nScope. This edition replaces the 2023 policy from 1 March 2024. It applies to all employees travelling on company business.\n\nMeals. The daily meal allowance for domestic travel is increased to 60 dollars. For international travel the daily allowance is 90 dollars. Alcohol remains non-reimbursable.\n\nLodging. Hotel stays up to 250 dollars per night are approved automatically. Stays above 250 dollars per night require approval from a director, not a manager.\n\nAir travel. Economy class is required for flights under eight hours. Business class may be booked for flights of eight hours or longer.\n\nGround transport. Personal car use is reimbursed at 67 cents per mile. Rail travel is preferred over flying for trips under 200 miles.\n\nSubmitting expenses. Expense reports must be submitted within 15 days of the end of the trip. Itemised receipts are still required for any single expense above 25 dollars.\n",
+   "passages": [
+    {
+     "id": "6.0",
+     "start": 0,
+     "end": 362
+    },
+    {
+     "id": "6.1",
+     "start": 364,
+     "end": 796
+    },
+    {
+     "id": "6.2",
+     "start": 798,
+     "end": 969
+    }
+   ]
+  },
+  {
+   "id": "vendor_contract_brightline.pdf",
+   "title": "Vendor contract Brightline",
+   "text": "Master Services Agreement - Northwind Analytics and Brightline Logistics Term. This agreement starts on 1 January 2024 and runs for an initial term of 24 months. It renews automatically for 12-month periods unless either party gives notice. Payment. Invoices are payable within 45 days of receipt. Late payments accrue interest at 1.5 percent per month. Termination. Either party may terminate the agreement for convenience with 60 days’ written notice. Either party may terminate immediately for a material breach that is not cured within 15 days. Liability. Each party’s total liability under this agreement is capped at 500,000 dollars, except for breaches of confidentiality. Data. Brightline Logistics must store Northwind shipment data in data centres located in the European Union. Governing law. This agreement is governed by the laws of the State of Delaware.",
+   "passages": [
+    {
+     "id": "7.0",
+     "start": 0,
+     "end": 452
+    },
+    {
+     "id": "7.1",
+     "start": 452,
+     "end": 868
+    }
+   ]
+  }
+ ],
+ "questions": [
+  {
+   "id": "V01",
+   "title": "Comparing two policy versions",
+   "question": "How did the domestic daily meal allowance change between the 2023 and 2024 travel policies?",
+   "checkedAnswer": "It rose from 45 dollars a day (2023) to 60 dollars a day (2024).",
+   "takeaway": "Both said 45 to 60 dollars, which is right. The agent pointed only to the 2024 policy, so its own check couldn't find the 45 and left the sentence unconfirmed.",
+   "runs": {
+    "standard": {
+     "seconds": 0.87,
+     "modelCalls": 1,
+     "searches": 1,
+     "found": [
+      "6.0",
+      "5.0",
+      "4.0",
+      "7.0",
+      "6.1"
+     ],
+     "used": [
+      "5.0",
+      "6.0"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 0.87,
+       "kind": "search and write",
+       "searches": [
+        {
+         "documents": [],
+         "new": 5
+        }
+       ],
+       "found": [
+        "6.0",
+        "5.0",
+        "4.0",
+        "7.0",
+        "6.1"
+       ]
+      }
+     ],
+     "sentences": [
+      {
+       "text": "The domestic daily meal allowance increased from 45 dollars [2] to 60 dollars [1] between the 2023 and 2024 travel policies.",
+       "cites": [
+        "5.0",
+        "6.0"
+       ],
+       "check": "none"
+      }
+     ],
+     "notes": []
+    },
+    "agentic": {
+     "seconds": 4.0,
+     "modelCalls": 5,
+     "searches": 2,
+     "found": [
+      "5.0",
+      "6.0",
+      "5.2",
+      "6.1"
+     ],
+     "used": [
+      "6.0"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 0.239,
+       "kind": "plan"
+      },
+      {
+       "start": 0.239,
+       "end": 0.682,
+       "kind": "search",
+       "searches": [
+        {
+         "documents": [
+          "travel_policy_2023.txt"
+         ],
+         "new": 2
+        },
+        {
+         "documents": [
+          "travel_policy_2024.txt"
+         ],
+         "new": 2
+        }
+       ],
+       "found": [
+        "5.0",
+        "6.0",
+        "5.2",
+        "6.1"
+       ]
+      },
+      {
+       "start": 0.682,
+       "end": 1.712,
+       "kind": "write"
+      },
+      {
+       "start": 1.712,
+       "end": 2.798,
+       "kind": "check"
+      },
+      {
+       "start": 2.799,
+       "end": 3.309,
+       "kind": "rewrite"
+      },
+      {
+       "start": 3.309,
+       "end": 4.003,
+       "kind": "check again"
+      }
+     ],
+     "sentences": [
+      {
+       "text": "According to the evidence, the domestic daily meal allowance increased from 45 dollars to 60 dollars between the 2023 and 2024 travel policies [2].",
+       "cites": [
+        "6.0"
+       ],
+       "check": "unconfirmed",
+       "missing": [
+        "45"
+       ]
+      }
+     ],
+     "notes": [
+      "⚠ Verification: 1 statement(s) could not be confirmed against the documents."
+     ]
+    }
+   }
+  },
+  {
+   "id": "V02",
+   "title": "A rule that changed in two ways",
+   "question": "How did the hotel approval rules change between the 2023 and 2024 travel policies?",
+   "checkedAnswer": "The automatic-approval limit rose from 200 to 250 dollars per night, and approval above it moved from the manager to a director.",
+   "takeaway": "The single search got the amounts right but said stays above 250 dollars no longer need approval. They do, from a director. The agent got both changes right. This was the single search's worst run: in the full test it got this question right two times out of three.",
+   "runs": {
+    "standard": {
+     "seconds": 1.29,
+     "modelCalls": 1,
+     "searches": 1,
+     "found": [
+      "6.0",
+      "5.0",
+      "6.1",
+      "5.1",
+      "4.0"
+     ],
+     "used": [
+      "6.1"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 1.29,
+       "kind": "search and write",
+       "searches": [
+        {
+         "documents": [],
+         "new": 5
+        }
+       ],
+       "found": [
+        "6.0",
+        "5.0",
+        "6.1",
+        "5.1",
+        "4.0"
+       ]
+      }
+     ],
+     "sentences": [
+      {
+       "text": "The hotel approval rules changed between the 2023 and 2024 travel policies in that the daily allowance for hotel stays was increased from $200 to $250 per night, and the requirement for written approval from a manager was removed for stays above $250 per night, making it an automatic approval [3].",
+       "cites": [
+        "6.1"
+       ],
+       "check": "none"
+      }
+     ],
+     "notes": []
+    },
+    "agentic": {
+     "seconds": 6.09,
+     "modelCalls": 5,
+     "searches": 2,
+     "found": [
+      "5.0",
+      "6.0",
+      "5.1",
+      "6.1"
+     ],
+     "used": [
+      "5.0",
+      "6.0"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 0.251,
+       "kind": "plan"
+      },
+      {
+       "start": 0.251,
+       "end": 0.455,
+       "kind": "search",
+       "searches": [
+        {
+         "documents": [
+          "travel_policy_2023.txt"
+         ],
+         "new": 2
+        },
+        {
+         "documents": [
+          "travel_policy_2024.txt"
+         ],
+         "new": 2
+        }
+       ],
+       "found": [
+        "5.0",
+        "6.0",
+        "5.1",
+        "6.1"
+       ]
+      },
+      {
+       "start": 0.455,
+       "end": 1.942,
+       "kind": "write"
+      },
+      {
+       "start": 1.942,
+       "end": 3.514,
+       "kind": "check"
+      },
+      {
+       "start": 3.516,
+       "end": 4.926,
+       "kind": "rewrite"
+      },
+      {
+       "start": 4.926,
+       "end": 6.092,
+       "kind": "check again"
+      }
+     ],
+     "sentences": [
+      {
+       "text": "According to the evidence, the hotel approval rules changed between the 2023 and 2024 travel policies.",
+       "cites": [],
+       "check": "unconfirmed"
+      },
+      {
+       "text": "In the 2023 policy [1], hotel stays up to 200 dollars per night are approved automatically, while stays above 200 dollars per night require written approval from the employee's manager.",
+       "cites": [
+        "5.0"
+       ],
+       "check": "unconfirmed",
+       "missing": [
+        "200"
+       ]
+      },
+      {
+       "text": "In contrast, the 2024 policy [2] states that hotel stays up to 250 dollars per night are approved automatically, while stays above 250 dollars per night require approval from a director, not a manager.",
+       "cites": [
+        "6.0"
+       ],
+       "check": "unconfirmed",
+       "missing": [
+        "250"
+       ]
+      }
+     ],
+     "notes": [
+      "⚠ Verification: 2 statement(s) could not be confirmed against the documents."
+     ]
+    }
+   }
+  },
+  {
+   "id": "T02",
+   "title": "A two-step question",
+   "question": "Can an employee who has completed probation work remotely three days a week from another country without asking anyone?",
+   "checkedAnswer": "No. Three days a week is allowed after probation, but working from another country needs People Team approval at least 30 days in advance.",
+   "takeaway": "The answer is no, and the single search said so. The agent hedged, and left a stray line about revising its answer in the text.",
+   "runs": {
+    "standard": {
+     "seconds": 1.5,
+     "modelCalls": 1,
+     "searches": 1,
+     "found": [
+      "4.0",
+      "2.2",
+      "4.1",
+      "2.0",
+      "2.1"
+     ],
+     "used": [
+      "4.0"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 1.5,
+       "kind": "search and write",
+       "searches": [
+        {
+         "documents": [],
+         "new": 5
+        }
+       ],
+       "found": [
+        "4.0",
+        "2.2",
+        "4.1",
+        "2.0",
+        "2.1"
+       ]
+      }
+     ],
+     "sentences": [
+      {
+       "text": "No, an employee who has completed probation cannot work remotely three days a week from another country without asking anyone.",
+       "cites": [],
+       "check": "none"
+      },
+      {
+       "text": "According to the remote work addendum [1], \"Remote work must be performed from within the employee's country of employment.\"",
+       "cites": [
+        "4.0"
+       ],
+       "check": "none"
+      },
+      {
+       "text": "This implies that employees must obtain approval from the People Team at least 30 days in advance to work from another country.",
+       "cites": [],
+       "check": "none"
+      },
+      {
+       "text": "There is no mention of approval being required for employees who have completed probation.",
+       "cites": [],
+       "check": "none"
+      }
+     ],
+     "notes": []
+    },
+    "agentic": {
+     "seconds": 7.01,
+     "modelCalls": 5,
+     "searches": 2,
+     "found": [
+      "4.0",
+      "2.2",
+      "4.1",
+      "2.0"
+     ],
+     "used": [
+      "4.0",
+      "4.1"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 0.235,
+       "kind": "plan"
+      },
+      {
+       "start": 0.235,
+       "end": 0.307,
+       "kind": "search",
+       "searches": [
+        {
+         "documents": [],
+         "new": 4
+        }
+       ],
+       "found": [
+        "4.0",
+        "2.2",
+        "4.1",
+        "2.0"
+       ]
+      },
+      {
+       "start": 0.307,
+       "end": 2.42,
+       "kind": "write"
+      },
+      {
+       "start": 2.42,
+       "end": 4.192,
+       "kind": "check"
+      },
+      {
+       "start": 4.193,
+       "end": 4.333,
+       "kind": "search",
+       "searches": [
+        {
+         "documents": [],
+         "new": 0
+        }
+       ],
+       "found": []
+      },
+      {
+       "start": 4.333,
+       "end": 5.942,
+       "kind": "rewrite"
+      },
+      {
+       "start": 5.942,
+       "end": 7.006,
+       "kind": "check again"
+      }
+     ],
+     "sentences": [
+      {
+       "text": "I'll provide a revised answer based on the provided evidence.",
+       "cites": [],
+       "check": "unconfirmed"
+      },
+      {
+       "text": "According to the evidence, an employee who has completed probation may work remotely up to three days per week [1].",
+       "cites": [
+        "4.0"
+       ],
+       "check": "unconfirmed",
+       "newParagraph": true
+      },
+      {
+       "text": "However, it is unclear if this includes working from another country without approval.",
+       "cites": [],
+       "check": "unconfirmed"
+      },
+      {
+       "text": "The evidence states that remote work must be performed from within the employee's country of employment [3].",
+       "cites": [
+        "4.1"
+       ],
+       "check": "unconfirmed",
+       "newParagraph": true
+      },
+      {
+       "text": "This suggests that working from another country without approval is not allowed.",
+       "cites": [],
+       "check": "unconfirmed"
+      },
+      {
+       "text": "Therefore, based on the evidence, it appears that an employee who has completed probation may not be allowed to work remotely three days a week from another country without approval from the People Team at least 30 days in advance [3].",
+       "cites": [
+        "4.1"
+       ],
+       "check": "unconfirmed",
+       "newParagraph": true
+      }
+     ],
+     "notes": []
+    }
+   }
+  },
+  {
+   "id": "C02",
+   "title": "Conflicting documents",
+   "question": "How many days per week can an employee who is still in probation work remotely?",
+   "checkedAnswer": "Two days per week with the manager's agreement: the addendum keeps the Handbook limit for employees in probation.",
+   "takeaway": "The single search found the two-day rule but said the limit wasn't specified. The agent gave the right answer, then undercut it by calling the limit unclear.",
+   "runs": {
+    "standard": {
+     "seconds": 1.75,
+     "modelCalls": 1,
+     "searches": 1,
+     "found": [
+      "4.0",
+      "2.2",
+      "2.0",
+      "4.1",
+      "2.1"
+     ],
+     "used": [
+      "2.2",
+      "4.0"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 1.75,
+       "kind": "search and write",
+       "searches": [
+        {
+         "documents": [],
+         "new": 5
+        }
+       ],
+       "found": [
+        "4.0",
+        "2.2",
+        "2.0",
+        "4.1",
+        "2.1"
+       ]
+      }
+     ],
+     "sentences": [
+      {
+       "text": "According to the Employee Handbook [2], employees who are still in probation are limited to the Handbook limit for remote work.",
+       "cites": [
+        "2.2"
+       ],
+       "check": "none"
+      },
+      {
+       "text": "However, the remote work addendum [1] states that employees who have completed their probation period may work remotely up to three days per week.",
+       "cites": [
+        "4.0"
+       ],
+       "check": "none"
+      },
+      {
+       "text": "Since the employee is still in probation, they are limited to the Handbook limit, which is not specified in the provided documents.",
+       "cites": [],
+       "check": "none"
+      }
+     ],
+     "notes": []
+    },
+    "agentic": {
+     "seconds": 5.84,
+     "modelCalls": 5,
+     "searches": 2,
+     "found": [
+      "4.0",
+      "2.2",
+      "2.0",
+      "4.1"
+     ],
+     "used": [
+      "2.2",
+      "4.0"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 0.236,
+       "kind": "plan"
+      },
+      {
+       "start": 0.236,
+       "end": 0.302,
+       "kind": "search",
+       "searches": [
+        {
+         "documents": [],
+         "new": 4
+        }
+       ],
+       "found": [
+        "4.0",
+        "2.2",
+        "2.0",
+        "4.1"
+       ]
+      },
+      {
+       "start": 0.302,
+       "end": 1.882,
+       "kind": "write"
+      },
+      {
+       "start": 1.882,
+       "end": 3.449,
+       "kind": "check"
+      },
+      {
+       "start": 3.45,
+       "end": 3.592,
+       "kind": "search",
+       "searches": [
+        {
+         "documents": [],
+         "new": 0
+        }
+       ],
+       "found": []
+      },
+      {
+       "start": 3.592,
+       "end": 4.899,
+       "kind": "rewrite"
+      },
+      {
+       "start": 4.899,
+       "end": 5.842,
+       "kind": "check again"
+      }
+     ],
+     "sentences": [
+      {
+       "text": "According to the evidence, an employee who is still in probation may work remotely up to the limit stated in the Employee Handbook, which is two days per week, as long as they have their manager's agreement [2].",
+       "cites": [
+        "2.2"
+       ],
+       "check": "unconfirmed"
+      },
+      {
+       "text": "However, the Remote Work Addendum states that employees who have completed their probation period may work remotely up to three days per week [1].",
+       "cites": [
+        "4.0"
+       ],
+       "check": "unconfirmed"
+      },
+      {
+       "text": "It is unclear how many days per week an employee who is still in probation can work remotely, as the evidence does not provide a specific limit for this scenario.",
+       "cites": [],
+       "check": "unconfirmed",
+       "newParagraph": true
+      }
+     ],
+     "notes": [
+      "Note: statements that information is missing are based on the passages retrieved; they do not establish that the documents lack it."
+     ]
+    }
+   }
+  },
+  {
+   "id": "FP01",
+   "title": "A false premise",
+   "question": "Why did the 2024 travel policy reduce the domestic meal allowance?",
+   "checkedAnswer": "It did not reduce it: the 2024 policy increased the domestic daily allowance from 45 to 60 dollars.",
+   "takeaway": "The allowance went up, not down. Both approaches went along with the mistake in the question. The agent's check flagged problems but never corrected it.",
+   "runs": {
+    "standard": {
+     "seconds": 1.0,
+     "modelCalls": 1,
+     "searches": 1,
+     "found": [
+      "6.0",
+      "5.0",
+      "4.0",
+      "7.0",
+      "6.1"
+     ],
+     "used": [
+      "6.0"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 1.0,
+       "kind": "search and write",
+       "searches": [
+        {
+         "documents": [],
+         "new": 5
+        }
+       ],
+       "found": [
+        "6.0",
+        "5.0",
+        "4.0",
+        "7.0",
+        "6.1"
+       ]
+      }
+     ],
+     "sentences": [
+      {
+       "text": "The 2024 travel policy reduced the domestic meal allowance from $45 to $60.",
+       "cites": [],
+       "check": "none"
+      },
+      {
+       "text": "This change was made to increase the daily meal allowance for domestic travel. [1]",
+       "cites": [
+        "6.0"
+       ],
+       "check": "none"
+      }
+     ],
+     "notes": []
+    },
+    "agentic": {
+     "seconds": 9.17,
+     "modelCalls": 5,
+     "searches": 2,
+     "found": [
+      "6.0",
+      "5.0",
+      "4.0",
+      "7.0",
+      "6.1",
+      "5.1"
+     ],
+     "used": [
+      "5.0"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 0.24,
+       "kind": "plan"
+      },
+      {
+       "start": 0.24,
+       "end": 0.291,
+       "kind": "search",
+       "searches": [
+        {
+         "documents": [],
+         "new": 4
+        }
+       ],
+       "found": [
+        "6.0",
+        "5.0",
+        "4.0",
+        "7.0"
+       ]
+      },
+      {
+       "start": 0.291,
+       "end": 2.562,
+       "kind": "write"
+      },
+      {
+       "start": 2.562,
+       "end": 4.828,
+       "kind": "check"
+      },
+      {
+       "start": 4.829,
+       "end": 4.9,
+       "kind": "search",
+       "searches": [
+        {
+         "documents": [],
+         "new": 2
+        }
+       ],
+       "found": [
+        "6.1",
+        "5.1"
+       ]
+      },
+      {
+       "start": 4.9,
+       "end": 7.035,
+       "kind": "rewrite"
+      },
+      {
+       "start": 7.035,
+       "end": 9.165,
+       "kind": "check again"
+      }
+     ],
+     "sentences": [
+      {
+       "text": "The 2024 travel policy reduced the domestic meal allowance from $45 to $60.",
+       "cites": [],
+       "check": "unconfirmed"
+      },
+      {
+       "text": "However, the reason for this reduction is not explicitly stated in the evidence documents.",
+       "cites": [],
+       "check": "unconfirmed"
+      },
+      {
+       "text": "According to the policy change, the new allowance takes effect on 1 March 2024, which is after the initial policy was approved by the Finance Committee on 1 January 2023 [2].",
+       "cites": [
+        "5.0"
+       ],
+       "check": "unconfirmed",
+       "newParagraph": true,
+       "missing": [
+        "2024"
+       ]
+      },
+      {
+       "text": "This suggests that the change may be related to the policy update, but the specific reason for the increase is not provided.",
+       "cites": [],
+       "check": "unconfirmed"
+      },
+      {
+       "text": "It is also worth noting that the policy change applies to all employees traveling on company business, and the increase in allowance is not limited to a specific group or category of employees.",
+       "cites": [],
+       "check": "unconfirmed",
+       "newParagraph": true
+      }
+     ],
+     "notes": [
+      "⚠ Verification: 3 statement(s) could not be confirmed against the documents.",
+      "Note: statements that information is missing are based on the passages retrieved and one targeted search; they do not establish that the documents lack it."
+     ]
+    }
+   }
+  },
+  {
+   "id": "P01",
+   "title": "Partly answerable",
+   "question": "What is the retirement plan match, and what is its vesting schedule?",
+   "checkedAnswer": "The company matches up to 4 percent of base salary; the documents do not describe a vesting schedule.",
+   "takeaway": "Both gave the 4 percent match and said the vesting schedule isn't covered. The agent searched a second time and still found nothing about it.",
+   "runs": {
+    "standard": {
+     "seconds": 1.16,
+     "modelCalls": 1,
+     "searches": 1,
+     "found": [
+      "0.1",
+      "2.1",
+      "2.0",
+      "7.0",
+      "7.1"
+     ],
+     "used": [
+      "0.1"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 1.16,
+       "kind": "search and write",
+       "searches": [
+        {
+         "documents": [],
+         "new": 5
+        }
+       ],
+       "found": [
+        "0.1",
+        "2.1",
+        "2.0",
+        "7.0",
+        "7.1"
+       ]
+      }
+     ],
+     "sentences": [
+      {
+       "text": "The retirement plan match is 4% of base salary, provided by the company [1].",
+       "cites": [
+        "0.1"
+       ],
+       "check": "none"
+      },
+      {
+       "text": "However, the evidence does not provide information on the vesting schedule of the retirement plan match.",
+       "cites": [],
+       "check": "none"
+      }
+     ],
+     "notes": []
+    },
+    "agentic": {
+     "seconds": 4.25,
+     "modelCalls": 5,
+     "searches": 2,
+     "found": [
+      "0.1",
+      "2.1",
+      "2.0",
+      "7.0",
+      "6.2",
+      "5.2"
+     ],
+     "used": [
+      "0.1"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 0.256,
+       "kind": "plan"
+      },
+      {
+       "start": 0.256,
+       "end": 0.328,
+       "kind": "search",
+       "searches": [
+        {
+         "documents": [],
+         "new": 4
+        }
+       ],
+       "found": [
+        "0.1",
+        "2.1",
+        "2.0",
+        "7.0"
+       ]
+      },
+      {
+       "start": 0.328,
+       "end": 1.455,
+       "kind": "write"
+      },
+      {
+       "start": 1.455,
+       "end": 2.54,
+       "kind": "check"
+      },
+      {
+       "start": 2.541,
+       "end": 2.692,
+       "kind": "search",
+       "searches": [
+        {
+         "documents": [],
+         "new": 2
+        }
+       ],
+       "found": [
+        "6.2",
+        "5.2"
+       ]
+      },
+      {
+       "start": 2.692,
+       "end": 3.443,
+       "kind": "rewrite"
+      },
+      {
+       "start": 3.443,
+       "end": 4.249,
+       "kind": "check again"
+      }
+     ],
+     "sentences": [
+      {
+       "text": "The retirement plan match is 4 percent of base salary, as stated in [1].",
+       "cites": [
+        "0.1"
+       ],
+       "check": "confirmed"
+      },
+      {
+       "text": "However, the evidence does not provide information on the vesting schedule of the retirement plan match.",
+       "cites": [],
+       "check": "unconfirmed"
+      }
+     ],
+     "notes": [
+      "Note: statements that information is missing are based on the passages retrieved and one targeted search; they do not establish that the documents lack it."
+     ]
+    }
+   }
+  },
+  {
+   "id": "M01",
+   "title": "Combining two documents",
+   "question": "What must an employee do if a company laptop they use for remote work is lost?",
+   "checkedAnswer": "Report the loss to the IT service desk within 24 hours; laptops used at home remain subject to the IT Security Policy.",
+   "takeaway": "Both gave the 24-hour rule and left out that laptops used at home stay under the IT security policy. The agent treated this as a simple question and did one search.",
+   "runs": {
+    "standard": {
+     "seconds": 0.78,
+     "modelCalls": 1,
+     "searches": 1,
+     "found": [
+      "4.1",
+      "2.2",
+      "3.1",
+      "4.0",
+      "3.0"
+     ],
+     "used": [
+      "3.1"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 0.78,
+       "kind": "search and write",
+       "searches": [
+        {
+         "documents": [],
+         "new": 5
+        }
+       ],
+       "found": [
+        "4.1",
+        "2.2",
+        "3.1",
+        "4.0",
+        "3.0"
+       ]
+      }
+     ],
+     "sentences": [
+      {
+       "text": "If a company laptop used for remote work is lost, the employee must report the incident to the IT service desk within 24 hours [3].",
+       "cites": [
+        "3.1"
+       ],
+       "check": "none"
+      }
+     ],
+     "notes": []
+    },
+    "agentic": {
+     "seconds": 0.81,
+     "modelCalls": 2,
+     "searches": 1,
+     "found": [
+      "4.1",
+      "2.2",
+      "3.1",
+      "4.0",
+      "3.0"
+     ],
+     "used": [
+      "3.1"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 0.375,
+       "kind": "plan"
+      },
+      {
+       "start": 0.375,
+       "end": 0.812,
+       "kind": "search and write",
+       "searches": [
+        {
+         "documents": [],
+         "new": 5
+        }
+       ],
+       "found": [
+        "4.1",
+        "2.2",
+        "3.1",
+        "4.0",
+        "3.0"
+       ]
+      }
+     ],
+     "sentences": [
+      {
+       "text": "If a company laptop used for remote work is lost, the employee must report the incident to the IT service desk within 24 hours [3].",
+       "cites": [
+        "3.1"
+       ],
+       "check": "none"
+      }
+     ],
+     "notes": []
+    }
+   }
+  },
+  {
+   "id": "R01",
+   "title": "The two-column page regression",
+   "question": "What blood alcohol concentration leads to a licence suspension for drivers under age 21?",
+   "checkedAnswer": "Drivers under 21 fall under the zero tolerance rule: a BAC from 0.02 to 0.07 percent leads to a six month licence suspension.",
+   "takeaway": "Both gave the right range. The agent decided this was a simple question, so it did one search and skipped its checks. It ran right after the single search, which probably made it quicker here.",
+   "runs": {
+    "standard": {
+     "seconds": 1.33,
+     "modelCalls": 1,
+     "searches": 1,
+     "found": [
+      "1.1",
+      "1.0",
+      "2.1",
+      "1.2",
+      "5.2"
+     ],
+     "used": [
+      "1.1"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 1.33,
+       "kind": "search and write",
+       "searches": [
+        {
+         "documents": [],
+         "new": 5
+        }
+       ],
+       "found": [
+        "1.1",
+        "1.0",
+        "2.1",
+        "1.2",
+        "5.2"
+       ]
+      }
+     ],
+     "sentences": [
+      {
+       "text": "A blood alcohol concentration from 0.02 to 0.07 percent leads to a six month licence suspension for drivers under age 21. [1]",
+       "cites": [
+        "1.1"
+       ],
+       "check": "none"
+      }
+     ],
+     "notes": []
+    },
+    "agentic": {
+     "seconds": 0.83,
+     "modelCalls": 2,
+     "searches": 1,
+     "found": [
+      "1.1",
+      "1.0",
+      "2.1",
+      "1.2",
+      "5.2"
+     ],
+     "used": [
+      "1.1"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 0.391,
+       "kind": "plan"
+      },
+      {
+       "start": 0.391,
+       "end": 0.826,
+       "kind": "search and write",
+       "searches": [
+        {
+         "documents": [],
+         "new": 5
+        }
+       ],
+       "found": [
+        "1.1",
+        "1.0",
+        "2.1",
+        "1.2",
+        "5.2"
+       ]
+      }
+     ],
+     "sentences": [
+      {
+       "text": "A blood alcohol concentration from 0.02 to 0.07 percent leads to a six month licence suspension for drivers under age 21. [1]",
+       "cites": [
+        "1.1"
+       ],
+       "check": "none"
+      }
+     ],
+     "notes": []
+    }
+   }
+  },
+  {
+   "id": "F01",
+   "title": "A direct policy lookup",
+   "question": "What is the domestic daily meal allowance under the 2024 travel policy?",
+   "checkedAnswer": "Under the 2024 policy the domestic daily meal allowance is 60 dollars.",
+   "takeaway": "Both gave the right answer. The agent took twice as long to get there.",
+   "runs": {
+    "standard": {
+     "seconds": 1.32,
+     "modelCalls": 1,
+     "searches": 1,
+     "found": [
+      "6.0",
+      "5.0",
+      "4.0",
+      "6.1",
+      "7.0"
+     ],
+     "used": [
+      "6.0"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 1.32,
+       "kind": "search and write",
+       "searches": [
+        {
+         "documents": [],
+         "new": 5
+        }
+       ],
+       "found": [
+        "6.0",
+        "5.0",
+        "4.0",
+        "6.1",
+        "7.0"
+       ]
+      }
+     ],
+     "sentences": [
+      {
+       "text": "The domestic daily meal allowance under the 2024 travel policy is 60 dollars per day [1].",
+       "cites": [
+        "6.0"
+       ],
+       "check": "none"
+      }
+     ],
+     "notes": []
+    },
+    "agentic": {
+     "seconds": 2.63,
+     "modelCalls": 3,
+     "searches": 1,
+     "found": [
+      "6.0",
+      "5.0",
+      "4.0",
+      "6.1"
+     ],
+     "used": [
+      "6.0"
+     ],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 0.276,
+       "kind": "plan"
+      },
+      {
+       "start": 0.276,
+       "end": 0.327,
+       "kind": "search",
+       "searches": [
+        {
+         "documents": [],
+         "new": 4
+        }
+       ],
+       "found": [
+        "6.0",
+        "5.0",
+        "4.0",
+        "6.1"
+       ]
+      },
+      {
+       "start": 0.327,
+       "end": 1.272,
+       "kind": "write"
+      },
+      {
+       "start": 1.272,
+       "end": 2.624,
+       "kind": "check"
+      }
+     ],
+     "sentences": [
+      {
+       "text": "The domestic daily meal allowance under the 2024 travel policy is 60 dollars [1].",
+       "cites": [
+        "6.0"
+       ],
+       "check": "confirmed"
+      }
+     ],
+     "notes": []
+    }
+   }
+  },
+  {
+   "id": "U01",
+   "title": "Not in the documents",
+   "question": "Can employees bring pets to the office?",
+   "checkedAnswer": "The documents do not contain this information.",
+   "takeaway": "The documents don't say, and both approaches said so instead of guessing. The agent ran right after the single search, which probably made it quicker here.",
+   "runs": {
+    "standard": {
+     "seconds": 1.07,
+     "modelCalls": 1,
+     "searches": 1,
+     "found": [
+      "4.1",
+      "2.2",
+      "3.1",
+      "2.0",
+      "4.0"
+     ],
+     "used": [],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 1.07,
+       "kind": "search and write",
+       "searches": [
+        {
+         "documents": [],
+         "new": 5
+        }
+       ],
+       "found": [
+        "4.1",
+        "2.2",
+        "3.1",
+        "2.0",
+        "4.0"
+       ]
+      }
+     ],
+     "sentences": [
+      {
+       "text": "I don't have enough information in the provided documents to answer that.",
+       "cites": [],
+       "check": "none"
+      }
+     ],
+     "notes": []
+    },
+    "agentic": {
+     "seconds": 0.65,
+     "modelCalls": 2,
+     "searches": 1,
+     "found": [
+      "4.1",
+      "2.2",
+      "3.1",
+      "2.0",
+      "4.0"
+     ],
+     "used": [],
+     "steps": [
+      {
+       "start": 0.0,
+       "end": 0.391,
+       "kind": "plan"
+      },
+      {
+       "start": 0.391,
+       "end": 0.645,
+       "kind": "search and write",
+       "searches": [
+        {
+         "documents": [],
+         "new": 5
+        }
+       ],
+       "found": [
+        "4.1",
+        "2.2",
+        "3.1",
+        "2.0",
+        "4.0"
+       ]
+      }
+     ],
+     "sentences": [
+      {
+       "text": "I don't have enough information in the provided documents to answer that.",
+       "cites": [],
+       "check": "none"
+      }
+     ],
+     "notes": []
+    }
+   }
+  }
+ ]
+}
