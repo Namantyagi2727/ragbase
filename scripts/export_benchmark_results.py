@@ -28,10 +28,12 @@ def export(run_dir: Path, original_from: Path | None, labels: str, scoring: str)
     meta, rows = load_rows(run_dir, labels, original_from=original_from, scoring=scoring)
     env = meta["environment"]
     model = meta["config"]["generator_model"]
+    digests = env["model_digests"]
     keep = ("mode", "case_id", "category", "repeat")
     return {
         "run": run_dir.name, "date": env["timestamp"][:10], "commit": env["git_commit"],
-        "model": model, "model_digest": env["model_digests"].get(model) or env["model_digests"].get(f"{model}:latest"), "ollama_version": env["ollama_version"],
+        "model": model, "model_digest": digests.get(model) or digests.get(f"{model}:latest"),
+        "ollama_version": env["ollama_version"],
         "corpus_version": env["corpus_version"], "corpus_checksum": env["corpus_checksum"],
         "original_answers_from": original_from.name if original_from else None,
         "scoring": {"labels": labels, "scorer": scoring, "correct": "keyword proxy, not checked by a person"},
