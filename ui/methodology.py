@@ -44,7 +44,7 @@ Agentic RAG used the updated hybrid retriever and fixed seeds.
 - Under the tested configuration, there was **no clear difference in correct
   answers** between Standard and Agentic RAG.
 - The difference was cost: the agent made several times the model calls and
-  took about twice as long for a typical answer.
+  its median wait was about twice as long.
 - The benchmark exposed two genuine agent defects — comparison questions
   searched documents in alphabetical order, and partly hedged answers were
   treated as refusals — which were fixed and re-measured in separately

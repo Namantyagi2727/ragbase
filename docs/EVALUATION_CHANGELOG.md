@@ -55,6 +55,7 @@ require the same source passages.
 | 1.1 | Verifier challenge results counted per distinct claim; repeats at temperature 0 are not counted as separate cases, and a claim whose repeats disagree is reported as inconsistent | Same verdicts, different denominators |
 | 1.2 | Abstention re-derived from the answer text with the clause-level classifier, for every mode | Reclassifies answers that state facts plus a gap (e.g. M03, Original P02) as answers |
 | 1.2 | Comparison-consistency check where labels (1.3) state an old → new change: wrong pairings ("from 75 to 60" when the change is 75 → 90), reversed figures and the opposite direction fail. Narrow and deterministic; it does not establish semantic correctness | None for cases without a comparison label |
+| 2026-12-23 (scorer stays 1.2) | The median now averages the two middle values when the count is even, instead of taking the lower one | Agentic median latency moves from 1.77 to 1.82 s and Original from 1.02 to 1.03 s; Standard stays at 0.82 s. The 95th percentile, the 95% range, scores, saved answers and result files are unchanged |
 
 ## LLM judge
 

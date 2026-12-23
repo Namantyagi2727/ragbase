@@ -75,14 +75,19 @@ initial run. The retrieval, citation and token figures are not in that file.
 | Model calls per response | 1 | 1 | 3.4 |
 | Retrieval calls per response | 1 | 1 | 1.6 |
 | Prompt / completion tokens per response | not recorded | 693 / 35 | 2,151 / 170 |
-| Latency, median / 95th percentile | 1.02 / 1.66 s | 0.82 / 1.42 s | 1.77 / 6.86 s |
+| Latency, median / 95th percentile | 1.03 / 1.66 s | 0.82 / 1.42 s | 1.82 / 6.86 s |
 
-Per question (majority over three repeats), Agentic RAG was right where
-Standard RAG was wrong on 1 question, wrong where Standard was right on 2,
-and the two agreed on 39. That is no clear difference in correct answers. The
-difference was cost: the agent made 3.4 times the model calls and took about
-twice as long at the median (1.77 s against 0.82 s). The extra calls did not
-improve keyword-proxy correctness.
+Per question, the two agreed on 39 of 42 in most of three runs. Only Agentic
+RAG was scored right in most runs on 1 question (C02), and only Standard RAG
+on 2 (V05, V06). That is no clear difference in correct answers. The two C02
+answers scored right contradict themselves: one says someone in probation is
+not allowed to work remotely at all and then gives two days, the other gives
+two days and then calls the limit unclear. The scores have not been changed by
+hand.
+
+The difference was cost: the agent made 3.4 times the model calls and took
+about twice as long at the median (1.82 s against 0.82 s). The extra calls did
+not improve keyword-proxy correctness.
 
 ## By category (keyword proxy, per response)
 

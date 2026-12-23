@@ -183,7 +183,7 @@ measured, each separately:
 
 Findings: there was **no clear difference in correct answers** between
 Standard and Agentic RAG. The difference was cost: the agent made 3.4 times
-the model calls and took about twice as long at the median (1.77 s against
+the model calls and took about twice as long at the median (1.82 s against
 0.82 s). The
 benchmark exposed two genuine agent defects — comparison questions searched
 documents in alphabetical order, and partly hedged answers were treated as
@@ -205,15 +205,20 @@ just its answering strategy.
 | Wrongly declined an answerable question (per response · 102 responses to the 34 fully answerable questions) | 0.09 (9/102) | 0.00 (0/102) | 0.04 (4/102) |
 | Expected evidence among the first 5 passages retrieved — a fixed budget; the agent can gather more (mean per-response share · 111 responses to the 37 questions with expected evidence) | 0.86 | 0.97 | 0.98 |
 | Model calls per response (mean · 126) | 1 | 1 | 3.4 |
-| Latency per response, median / 95th percentile (wall clock · 126) | 1.02 / 1.66 s | 0.82 / 1.42 s | 1.77 / 6.86 s |
+| Latency per response, median / 95th percentile (wall clock · 126) | 1.03 / 1.66 s | 0.82 / 1.42 s | 1.82 / 6.86 s |
 
-- There was no clear difference in correct answers. Taking the majority of
-  three repeats for each question, the two agreed on 39 of 42, only the agent
-  was right on 1, and only Standard RAG was right on 2.
+- There was no clear difference in correct answers. In most of three runs, the
+  two agreed on 39 of 42 questions. Only the agent was scored right in most
+  runs on 1 (C02), and only Standard RAG on 2 (V05, V06). The two C02 answers
+  scored right contradict themselves: one says someone in probation is not
+  allowed to work remotely at all and then gives two days, the other gives two
+  days and then calls the limit unclear. The scores have not been changed by
+  hand.
 - The agent cost more: 3.4 times the model calls, and about twice the time at
-  the median (1.77 s against 0.82 s).
-- At the category level, Agentic RAG exceeded Standard RAG only on conflicting-information
-  questions in this small benchmark; both modes remain weak on
+  the median (1.82 s against 0.82 s).
+- By category, Agentic RAG scored higher than Standard RAG only on
+  conflicting-information questions, and that gap comes entirely from C02. The
+  categories are too small to show a winner. Both modes remain weak on
   multi-document synthesis and false premises.
 - **The evaluation found an agent defect**: comparison questions searched
   documents in alphabetical order. After the fix, in a separately labelled
@@ -226,9 +231,11 @@ just its answering strategy.
   not a measure of production accuracy or hallucination rates. The claim
   verifier, tabular feature and LLM judge each have documented error rates.
 
-Every scored answer behind the correctness, declining, model-call and latency
-figures is in
+Every scored answer behind the table's correctness, declining, model-call and
+latency figures is in
 [evals/published/2026-10-15_llama3.2-3b.json](evals/published/2026-10-15_llama3.2-3b.json).
+The answers behind the earlier 0.66 (83/126), from before the fix, are not in
+that file.
 
 Metric definitions, citation results, categories, the defect and its fix,
 verifier, tabular and judge results, and limitations:

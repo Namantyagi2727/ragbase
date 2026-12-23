@@ -6,6 +6,26 @@ from evals import metrics as m
 from evals.dataset import Case
 
 
+@pytest.mark.parametrize(("values", "median"), [
+    ([3.0, 1.0, 2.0], 2.0), ([4.0, 1.0, 3.0, 2.0], 2.5), ([5.0], 5.0), ([], None),
+])
+def test_the_median_averages_the_middle_two_of_an_even_count(values, median):
+    assert m.percentile(values, 50) == median
+
+
+@pytest.mark.parametrize(("count", "p", "expected"), [
+    (126, 95, 120), (125, 95, 119), (10, 95, 10), (1000, 2.5, 25), (1000, 97.5, 975), (7, 2.5, 1), (7, 97.5, 7),
+])
+def test_other_percentiles_pick_a_real_value_by_nearest_rank(count, p, expected):
+    assert m.percentile([float(n) for n in range(count, 0, -1)], p) == expected
+
+
+def test_aggregate_reports_the_usual_median_and_the_nearest_rank_95th():
+    rows = [{"latency_s": float(n)} for n in (4, 1, 3, 2)]
+    totals = m.aggregate(rows)
+    assert (totals["latency_p50_s"], totals["latency_p95_s"]) == (2.5, 4.0)
+
+
 def _case(**kw):
     base = dict(id="X", category="direct_factual", question="q", answerable="yes", reference_answer="r",
                 expected_facts=[{"id": "f1", "statement": "s", "keywords": [["60", "sixty"], ["meal"]],
