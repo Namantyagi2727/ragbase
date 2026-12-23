@@ -24,6 +24,7 @@ import math
 import random
 import re
 import sys
+from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -219,7 +220,8 @@ def build() -> dict:
                  for cid in curation["page_order"]]
     return {"recorded": {"date": prov["recorded_at"][:10], "model": prov["model"], "commit": prov["git_commit"],
                          "machine": "one Apple Silicon Mac"},
-            "benchmark": build_benchmark(json.loads(BENCHMARK.read_text())),
+            "benchmark": {**build_benchmark(json.loads(BENCHMARK.read_text())),
+                          "verdict": build_results()["results"][0]["comparisons"][0]["verdict"]},
             "approaches": APPROACHES, "documents": documents, "questions": questions}
 
 
@@ -274,6 +276,7 @@ def build_result(saved: dict, source: str) -> dict:
                            "approaches": {i: figures(by_question[c.id][i]) for i in ids}} for c in cases]}
 
 
+@cache
 def build_results() -> dict:
     """The full benchmark. `results` has one entry per run, so more models are more entries."""
     saved = json.loads(BENCHMARK.read_text())

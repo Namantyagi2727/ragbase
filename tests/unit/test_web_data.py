@@ -180,6 +180,7 @@ def test_sentence_splitting(text, expected):
 def test_benchmark_figures_match_the_published_evaluation():
     b = DATA["benchmark"]
     assert (b["questions"], b["repeats"], b["same"], b["onlyAgentCorrect"], b["onlySearchCorrect"]) == (42, 3, 39, 1, 2)
+    assert b["verdict"] == "no clear difference"
     assert b["approaches"] == {
         "standard": {"answers": 126, "correct": 104, "medianSeconds": 0.816, "modelCalls": 1.0},
         "agentic": {"answers": 126, "correct": 99, "medianSeconds": 1.772, "modelCalls": 3.4}}
