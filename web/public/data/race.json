@@ -493,7 +493,7 @@
    "title": "A two-step question",
    "question": "Can an employee who has completed probation work remotely three days a week from another country without asking anyone?",
    "checkedAnswer": "No. Three days a week is allowed after probation, but working from another country needs People Team approval at least 30 days in advance.",
-   "takeaway": "The answer is no, and the single search said so. The agent hedged, and left a stray line about revising its answer in the text.",
+   "takeaway": "The answer is no, and the single search said so, but it points to the wrong passage for the rule it quotes. The agent hedged, and left a stray line about revising its answer in the text.",
    "runs": {
     "standard": {
      "seconds": 1.5,
