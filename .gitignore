@@ -47,3 +47,6 @@ desktop.ini
 # Misc
 *.log
 *.tmp
+
+# Public page (web/)
+node_modules/
