@@ -57,9 +57,15 @@ it; it does not mean a score of zero.
 
 ## Headline results
 
+The correctness, declining, model-call, retrieval-call and latency figures
+come from the scored answers in
+[`evals/published/2026-10-15_llama3.2-3b.json`](../evals/published/2026-10-15_llama3.2-3b.json):
+the final run's Standard and Agentic answers, and the Original answers from the
+initial run. The retrieval, citation and token figures are not in that file.
+
 | Metric | Original | Standard | Agentic |
 |---|---|---|---|
-| Correct (keyword proxy) | 0.71 (89/126) | **0.83** (104/126) | 0.79 (99/126) |
+| Correct (keyword proxy) | 0.71 (89/126) | 0.83 (104/126) | 0.79 (99/126) |
 | Wrongly declined answerable questions | 0.09 (9/102) | 0.00 (0/102) | 0.04 (4/102) |
 | Correctly declined unanswerable questions | 1.00 (15/15) | 1.00 (15/15) | 1.00 (15/15) |
 | Expected evidence among the first 5 passages | 0.86 | 0.97 | 0.98 |
@@ -73,8 +79,9 @@ it; it does not mean a score of zero.
 
 Per question (majority over three repeats), Agentic RAG was right where
 Standard RAG was wrong on 1 question, wrong where Standard was right on 2,
-and the two agreed on 39. Under these conditions Standard RAG was stronger
-overall and made fewer model calls; the agent's additional calls did not
+and the two agreed on 39. That is no clear difference in correct answers. The
+difference was cost: the agent made 3.4 times the model calls and took about
+twice as long at the median (1.77 s against 0.82 s). The extra calls did not
 improve keyword-proxy correctness.
 
 ## By category (keyword proxy, per response)
@@ -195,10 +202,13 @@ python -m evals compare --run first=evals/results/run-a --run second=evals/resul
 
 Two caveats:
 
-- The raw outputs of the runs reported on this page (the initial, post-fix
-  and final runs) are kept locally and are not in the public repository, so
-  the exact historical comparison cannot be regenerated without those saved
-  artifacts. A fresh run is an independent measurement of the same
+- The final run's scored answers are public, together with the Original
+  answers from the initial run, in
+  [`evals/published/2026-10-15_llama3.2-3b.json`](../evals/published/2026-10-15_llama3.2-3b.json).
+  The agentic answers of the initial and post-fix runs, and the full traces of
+  all runs, are kept locally and are not in the public repository. So the
+  before-and-after and scorer-change tables on this page cannot be regenerated
+  from the repository. A fresh run is an independent measurement of the same
   benchmark.
 - Outputs depend on hardware, the Ollama version and the model build. With
   fixed seeds, Standard RAG's answers were byte-identical across separate

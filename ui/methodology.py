@@ -1,8 +1,8 @@
 """
 ui/methodology.py — How RAGBase was evaluated, and the limits of that evaluation.
 
-Deliberately contains no numerical results: their presentation is approved
-separately. The qualitative findings below are the reviewed conclusions.
+Deliberately contains no numerical results: those are in docs/EVALUATION.md.
+The qualitative findings below are the reviewed conclusions.
 """
 
 from __future__ import annotations
@@ -41,8 +41,10 @@ Agentic RAG used the updated hybrid retriever and fixed seeds.
 
 ### What was found
 
-- Under the tested configuration, **Standard RAG outperformed Agentic RAG
-  overall**, at a fraction of the model calls and latency.
+- Under the tested configuration, there was **no clear difference in correct
+  answers** between Standard and Agentic RAG.
+- The difference was cost: the agent made several times the model calls and
+  took about twice as long for a typical answer.
 - The benchmark exposed two genuine agent defects — comparison questions
   searched documents in alphabetical order, and partly hedged answers were
   treated as refusals — which were fixed and re-measured in separately
@@ -60,7 +62,7 @@ Agentic RAG used the updated hybrid retriever and fixed seeds.
 - One small model, one machine, 42 questions: results are specific to this
   benchmark and are not a general accuracy or reliability guarantee.
 
-Numerical results will be published once their presentation has been reviewed.
+Numerical results are in `docs/EVALUATION.md` in the repository.
 """
 
 

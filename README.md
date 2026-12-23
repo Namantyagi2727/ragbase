@@ -181,8 +181,10 @@ measured, each separately:
   (per case), and a calibrated local **LLM judge** used as supporting
   evidence only.
 
-Findings: under the tested conditions **Standard RAG was stronger overall**
-and made fewer model calls than the agent, with lower latency. The
+Findings: there was **no clear difference in correct answers** between
+Standard and Agentic RAG. The difference was cost: the agent made 3.4 times
+the model calls and took about twice as long at the median (1.77 s against
+0.82 s). The
 benchmark exposed two genuine agent defects — comparison questions searched
 documents in alphabetical order, and partly hedged answers were treated as
 refusals — which were fixed and re-measured in separately labelled runs.
@@ -199,15 +201,18 @@ just its answering strategy.
 
 | Metric (unit · denominator per system) | Original RAGBase | Standard RAG | Agentic RAG |
 |---|---|---|---|
-| Correct, keyword proxy (per response · 126) | 0.71 (89/126) | **0.83** (104/126) | 0.79 (99/126) |
+| Correct, keyword proxy (per response · 126) | 0.71 (89/126) | 0.83 (104/126) | 0.79 (99/126) |
 | Wrongly declined an answerable question (per response · 102 responses to the 34 fully answerable questions) | 0.09 (9/102) | 0.00 (0/102) | 0.04 (4/102) |
 | Expected evidence among the first 5 passages retrieved — a fixed budget; the agent can gather more (mean per-response share · 111 responses to the 37 questions with expected evidence) | 0.86 | 0.97 | 0.98 |
 | Model calls per response (mean · 126) | 1 | 1 | 3.4 |
 | Latency per response, median / 95th percentile (wall clock · 126) | 1.02 / 1.66 s | 0.82 / 1.42 s | 1.77 / 6.86 s |
 
-- Under these conditions **Standard RAG was stronger overall** and made
-  fewer model calls than the agent, with lower latency. At the category
-  level, Agentic RAG exceeded Standard RAG only on conflicting-information
+- There was no clear difference in correct answers. Taking the majority of
+  three repeats for each question, the two agreed on 39 of 42, only the agent
+  was right on 1, and only Standard RAG was right on 2.
+- The agent cost more: 3.4 times the model calls, and about twice the time at
+  the median (1.77 s against 0.82 s).
+- At the category level, Agentic RAG exceeded Standard RAG only on conflicting-information
   questions in this small benchmark; both modes remain weak on
   multi-document synthesis and false premises.
 - **The evaluation found an agent defect**: comparison questions searched
@@ -220,6 +225,10 @@ just its answering strategy.
   semantic accuracy, and these figures are specific to this benchmark —
   not a measure of production accuracy or hallucination rates. The claim
   verifier, tabular feature and LLM judge each have documented error rates.
+
+Every scored answer behind the correctness, declining, model-call and latency
+figures is in
+[evals/published/2026-10-15_llama3.2-3b.json](evals/published/2026-10-15_llama3.2-3b.json).
 
 Metric definitions, citation results, categories, the defect and its fix,
 verifier, tabular and judge results, and limitations:
@@ -291,8 +300,8 @@ changes; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#updating-the-deployment).
 
 ## Known limitations
 
-- Standard RAG outperformed Agentic RAG overall on the benchmark; the agent
-  costs more model calls and time.
+- On the benchmark the agent was not clearly more correct than Standard RAG,
+  and it costs more model calls and time.
 - Multi-document synthesis, false-premise questions and some two-step
   questions remain weak in both modes.
 - The claim verifier is a small model: it rejects some supported claims and

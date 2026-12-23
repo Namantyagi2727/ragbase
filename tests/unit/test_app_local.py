@@ -128,7 +128,8 @@ def test_methodology_section_has_no_numerical_results(app):
     from ui import methodology
 
     app.run()
-    assert "Standard RAG outperformed Agentic RAG" in methodology.TEXT
+    assert "no clear difference in correct" in methodology.TEXT
+    assert "outperformed" not in methodology.TEXT
     assert not re.search(r"\d+(\.\d+)?\s*%|\b0\.\d{2}\b", methodology.TEXT)
 
 

@@ -562,6 +562,7 @@ the pre-fix baseline and were not overwritten.
   tuned further. Earlier judgments are kept.
 - Known limitations are listed in `docs/EVALUATION_CHANGELOG.md`. Standard
   RAG still outperforms Agentic RAG overall on the reviewed benchmark.
+  *(Corrected 2026-12-22: too strong; see the note in that file.)*
 
 ## Phase 4 — Streamlit UI and public showcase (closed)
 

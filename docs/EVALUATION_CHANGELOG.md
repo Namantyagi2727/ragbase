@@ -69,6 +69,9 @@ The judge is supporting evidence, not ground truth.
 ## Known limitations (recorded at the end of Phase 3)
 
 - Standard RAG still outperforms Agentic RAG overall on the reviewed benchmark.
+  *(Corrected 2026-12-22: too strong. Per question the two agreed on 39 of 42,
+  only the agent was right on 1 and only Standard RAG on 2, which is no clear
+  difference in correct answers. The clear difference is cost.)*
 - Multi-document synthesis and two-step tasks remain weak in both modes.
 - Agentic mode uses more model calls and has higher latency than Standard RAG.
 - The verifier rejects some supported claims and accepts some incorrect ones

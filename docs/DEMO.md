@@ -83,6 +83,7 @@ the trace shows both policies were searched:
 ## Ground rules for presenting
 
 - Say "recorded" for anything shown on the public showcase.
-- Don't describe Agentic RAG as better overall: on the benchmark, Standard
-  RAG performed best at a fraction of the cost.
-- Describe correctness figures, when published, as a keyword proxy.
+- Don't name an overall winner: on the benchmark there was no clear
+  difference in correct answers between Standard and Agentic RAG, and the agent
+  cost more model calls and time.
+- Describe correctness figures as a keyword proxy.
