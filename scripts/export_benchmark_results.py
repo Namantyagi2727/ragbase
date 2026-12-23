@@ -6,7 +6,8 @@ scripts/export_benchmark_results.py — Save a benchmark run's scored answers in
 
 Run folders under evals/results/ are ignored by git. This writes one compact
 file per run: every answer with its score, time and model calls, plus the exact
-model, commit and scoring versions. Scores are recomputed here from the saved
+model, commit and scoring versions. A response that failed counts as wrong and
+keeps its error. Scores are recomputed here from the saved
 answers; nothing in the run folder is changed.
 """
 
@@ -39,7 +40,7 @@ def export(run_dir: Path, original_from: Path | None, labels: str, scoring: str)
         "scoring": {"labels": labels, "scorer": scoring, "correct": "keyword proxy, not checked by a person"},
         "answers": [{**{k: r[k] for k in keep}, "correct": r["keyword_correct"], "declined": r["abstained"],
                      "seconds": r["latency_s"], "model_calls": r["llm_calls"], "searches": r["retrieval_calls"],
-                     "answer": r["answer"]}
+                     "answer": r.get("answer") or "", **({"error": r["error"]} if r.get("error") else {})}
                     for r in sorted(rows, key=lambda r: (r["mode"], r["case_id"], r["repeat"]))],
     }
 
