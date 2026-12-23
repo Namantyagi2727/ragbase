@@ -28,13 +28,13 @@
     "standard": {
      "answers": 126,
      "correct": 104,
-     "medianSeconds": 0.816,
+     "medianSeconds": 0.817,
      "modelCalls": 1.0
     },
     "agentic": {
      "answers": 126,
      "correct": 99,
-     "medianSeconds": 1.772,
+     "medianSeconds": 1.824,
      "modelCalls": 3.4
     }
    },

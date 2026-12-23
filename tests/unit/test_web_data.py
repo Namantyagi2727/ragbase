@@ -218,8 +218,8 @@ def test_benchmark_figures_match_the_published_evaluation():
     assert (b["questions"], b["repeats"], b["same"], b["onlyAgentCorrect"], b["onlySearchCorrect"]) == (42, 3, 39, 1, 2)
     assert b["verdict"] == "no clear difference"
     assert b["approaches"] == {
-        "standard": {"answers": 126, "correct": 104, "medianSeconds": 0.816, "modelCalls": 1.0},
-        "agentic": {"answers": 126, "correct": 99, "medianSeconds": 1.772, "modelCalls": 3.4}}
+        "standard": {"answers": 126, "correct": 104, "medianSeconds": 0.817, "modelCalls": 1.0},
+        "agentic": {"answers": 126, "correct": 99, "medianSeconds": 1.824, "modelCalls": 3.4}}
 
 
 def test_saved_benchmark_names_its_model_and_scoring():
@@ -238,8 +238,19 @@ def test_results_agree_with_the_race_page_and_with_their_own_questions():
         assert all(q["approaches"][mode]["answers"] == result["repeats"] for q in result["questions"])
 
 
+def test_every_question_keeps_its_own_text_and_category():
+    # Read straight from the file, so a mistake in the loader or the export shows up.
+    lines = (export_web_data.ROOT / "evals" / "cases.jsonl").read_text().splitlines()
+    cases = [json.loads(line) for line in lines if line.strip()]
+    questions = RESULTS["results"][0]["questions"]
+    assert [(q["id"], q["category"], q["question"]) for q in questions] == [
+        (c["id"], c["category"], c["question"]) for c in cases]
+    assert len({q["question"] for q in questions}) == len(questions) == 42
+
+
 def test_the_benchmark_shows_no_clear_difference():
     comparison = RESULTS["results"][0]["comparisons"][0]
+    assert (comparison["low"], comparison["high"]) == (-0.111, 0.024)
     assert comparison["difference"] == round((99 - 104) / 126, 3)
     assert comparison["low"] < comparison["difference"] < comparison["high"]
     assert comparison["low"] < 0 < comparison["high"] and comparison["verdict"] == "no clear difference"
@@ -257,6 +268,12 @@ def test_the_range_repeats_exactly_and_is_a_point_when_every_question_agrees():
     differences = [1.0, 0.0, -1 / 3, 0.0, 2 / 3]
     assert export_web_data.difference_range(differences) == export_web_data.difference_range(differences)
     assert export_web_data.difference_range([0.5] * 10) == (0.5, 0.5)
+
+
+def test_the_range_covers_95_percent():
+    # Half ones, half zeros, 100 times: the mean is 0.5 give or take 0.05, so 95% is 1.96 times that each way.
+    # A 90% range would be 0.418 to 0.582.
+    assert export_web_data.difference_range([0.0, 1.0] * 50) == pytest.approx((0.402, 0.598), abs=0.005)
 
 
 def test_a_missing_benchmark_answer_stops_the_export():
