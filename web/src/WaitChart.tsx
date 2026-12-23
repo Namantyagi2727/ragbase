@@ -1,7 +1,7 @@
 import { type CSSProperties, type KeyboardEvent, useRef, useState } from "react";
 import type { Approach } from "./data.ts";
 import { Mark } from "./Mark.tsx";
-import { describeScore, type Group, isRight, nameOf, onlyRight, timeTicks } from "./results.ts";
+import { chartRow, type Group, timeTicks } from "./results.ts";
 
 interface Props { groups: Group[]; approaches: Approach[]; races: string[] }
 
@@ -9,10 +9,11 @@ interface Props { groups: Group[]; approaches: Approach[]; races: string[] }
 export function WaitChart({ groups, approaches, races }: Props) {
   const [active, setActive] = useState<string>();
   const chart = useRef<HTMLDivElement>(null);
-  const rows = groups.flatMap((g) => g.questions);
-  const ticks = timeTicks(Math.max(...rows.flatMap((q) => approaches.map((a) => q.approaches[a.id]!.medianSeconds))));
+  const ticks = timeTicks(Math.max(...groups.flatMap((g) => g.questions)
+    .flatMap((q) => approaches.map((a) => q.approaches[a.id]!.medianSeconds))));
   const end = ticks.at(-1)!;
-  const at = (seconds: number) => `${(seconds / end) * 100}%`;
+  const drawn = groups.map((group) => ({ group, rows: group.questions.map((q) => chartRow(q, approaches, races, end)) }));
+  const rows = drawn.flatMap((d) => d.rows);
   const current = rows.find((q) => q.id === active);
   // Near the bottom of the window, the details open above their row.
   const [above, setAbove] = useState(false);
@@ -46,43 +47,38 @@ export function WaitChart({ groups, approaches, races }: Props) {
       onPointerLeave={(e) => { if (e.pointerType === "mouse") setActive(undefined); }}>
       <div className="axis">
         <p className="key">{approaches.map((a) => <span key={a.id}><Mark color={a.color} /> {a.name}</span>)}</p>
-        <div className="ticks">{ticks.map((t) => <span key={t} style={{ left: at(t) }}>{t}{t === end && " s"}</span>)}</div>
+        <div className="ticks">{ticks.map((t) => <span key={t} style={{ left: `${(t / end) * 100}%` }}>{t}{t === end && " s"}</span>)}</div>
       </div>
-      {groups.map((group) => (
+      {drawn.map(({ group, rows }) => (
         <section key={group.category}>
           <div className="group">
             <h2>{group.name}</h2>
             <p>Right: {approaches.map((a, i) =>
               `${a.name.toLowerCase()} ${group.totals[a.id]!.correct} of ${group.totals[a.id]!.answers}${i === 0 ? " runs" : ""}`).join(", ")}</p>
           </div>
-          {group.questions.map((q) => {
-            const times = approaches.map((a) => q.approaches[a.id]!.medianSeconds);
-            const only = onlyRight(q, approaches);
-            const href = `#race-${q.id}`;
+          {rows.map(({ id, text, href, label, marks }) => {
+            const places = marks.map((m) => m.at);
             return (
-              <div key={q.id} data-row={q.id} tabIndex={-1} className={q.id === active ? "row active" : "row"}
+              <div key={id} data-row={id} tabIndex={-1} className={id === active ? "row active" : "row"}
                 // Not onPointerEnter: that also fires when the keyboard scrolls rows under a resting mouse.
-                onPointerMove={(e) => { if (e.pointerType === "mouse" && q.id !== active) show(e.currentTarget); }}
+                onPointerMove={(e) => { if (e.pointerType === "mouse" && id !== active) show(e.currentTarget); }}
                 onClick={(e) => show(e.currentTarget)} onFocus={(e) => show(e.currentTarget)}>
                 <p className="asked">
-                  {races.includes(q.id)
+                  {href
                     ? <a href={href} onClick={(e) => {
                         // Remembers the row for the way back, unless the race opens in another tab.
                         if (!e.metaKey && !e.ctrlKey && !e.shiftKey) history.replaceState({ row: href, y: scrollY }, "");
-                      }}>{q.question}</a>
-                    : q.question}
-                  {only && <strong>Only {nameOf(approaches, only.id)} was right</strong>}
+                      }}>{text}</a>
+                    : text}
+                  {label && <strong>{label}</strong>}
                 </p>
                 <div className="plot">
-                  <i className="wait" style={{ left: at(Math.min(...times)), right: `${100 - (Math.max(...times) / end) * 100}%` }} />
-                  {approaches.map((a) => <Mark key={a.id} color={a.color} wrong={!isRight(q.approaches[a.id]!)}
-                    at={at(q.approaches[a.id]!.medianSeconds)} />)}
+                  <i className="wait" style={{ left: `${Math.min(...places)}%`, right: `${100 - Math.max(...places)}%` }} />
+                  {marks.map((m) => <Mark key={m.approach.id} color={m.approach.color} wrong={m.crossed} at={`${m.at}%`} />)}
                 </div>
-                {q.id === active && (
+                {id === active && (
                   <div className={above ? "details above" : "details"} aria-hidden="true">
-                    {approaches.map((a) => (
-                      <p key={a.id}><Mark color={a.color} /> {a.name}: {describeScore(q.approaches[a.id]!)}</p>
-                    ))}
+                    {marks.map((m) => <p key={m.approach.id}><Mark color={m.approach.color} /> {m.details}</p>)}
                   </div>
                 )}
               </div>
@@ -91,7 +87,7 @@ export function WaitChart({ groups, approaches, races }: Props) {
         </section>
       ))}
       <p className="sr-only" role="status">
-        {current && `${current.question} ${approaches.map((a) => `${a.name}: ${describeScore(current.approaches[a.id]!)}.`).join(" ")}`}
+        {current && `${current.text} ${current.marks.map((m) => `${m.details}.`).join(" ")}`}
       </p>
     </div>
   );

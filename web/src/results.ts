@@ -22,7 +22,7 @@ const spread = (numbers: number[]) => Math.max(...numbers) - Math.min(...numbers
 /** Right means that most of its runs were right. */
 export const isRight = (score: Score) => score.correct * 2 > score.answers;
 
-/** The one approach that got a question right, when every other got it wrong. */
+/** The one approach that was right, when no other was. */
 export function onlyRight(question: ResultQuestion, approaches: readonly Approach[]): Approach | undefined {
   const right = approaches.filter((a) => isRight(question.approaches[a.id]!));
   return right.length === 1 && approaches.length > 1 ? right[0] : undefined;
@@ -71,6 +71,15 @@ export function headline({ same, verdict }: Comparison, questions: number): stri
     : theVerdict(verdict, true);
 }
 
+/** What "the same" in the headline means. Says nothing when the verdict names a winner, because the headline does too. */
+export function samenessSentence(result: Result, { approach, against, verdict }: Comparison): string | undefined {
+  if (verdict !== "no clear difference") return undefined;
+  const right = result.questions.map((q) => [approach, against].filter((id) => isRight(q.approaches[id]!)).length);
+  const runs = result.repeats > 1 ? ` in most of ${result.repeats} runs` : "";
+  return `Both were scored right${runs} on ${right.filter((n) => n === 2).length} of them, and neither was on the other ${
+    right.filter((n) => n === 0).length}.`;
+}
+
 /** The verdict names an approach, as in "Agent was right more often". Its words stay; it only gains an article. */
 export function theVerdict(verdict: string, start = false): string {
   return `${start ? "The" : "the"} ${verdict[0]!.toLowerCase()}${verdict.slice(1)}`;
@@ -93,11 +102,36 @@ const seconds = (n: number) => `${n.toFixed(2)}\u00a0s`;
 /** The median waits of the two approaches in a comparison. */
 export function timeSentence(c: Comparison, result: Result, approaches: readonly Approach[]): string {
   const wait = (id: string) => seconds(result.approaches[id]!.medianSeconds);
-  return `A typical answer took ${nameOf(approaches, c.approach)} ${wait(c.approach)}, against ${wait(c.against)} for ${
+  return `The median wait was ${wait(c.approach)} for ${nameOf(approaches, c.approach)}, against ${wait(c.against)} for ${
     nameOf(approaches, c.against)}.`;
 }
 
 export function describeScore(score: ResultQuestion["approaches"][string]): string {
   return `right in ${score.correct} of ${score.answers} runs, ${seconds(score.medianSeconds)}, ${
     count(score.modelCalls, "model call", "model calls")}`;
+}
+
+export interface ChartRow {
+  id: string;
+  text: string;
+  /** The question's race, if it was recorded. */
+  href: string | undefined;
+  label: string | undefined;
+  /** `at` is a percentage of the time axis. */
+  marks: { approach: Approach; at: number; crossed: boolean; details: string }[];
+}
+
+/** Everything the chart shows for one question. `races` are the recorded questions, `end` the last second on the axis. */
+export function chartRow(q: ResultQuestion, approaches: readonly Approach[], races: readonly string[], end: number): ChartRow {
+  const only = onlyRight(q, approaches);
+  return {
+    id: q.id,
+    text: q.question,
+    href: races.includes(q.id) ? `#race-${q.id}` : undefined,
+    label: only && `Only ${nameOf(approaches, only.id)} was scored right in most runs`,
+    marks: approaches.map((approach) => {
+      const score = q.approaches[approach.id]!;
+      return { approach, at: (score.medianSeconds / end) * 100, crossed: !isRight(score), details: `${approach.name}: ${describeScore(score)}` };
+    }),
+  };
 }

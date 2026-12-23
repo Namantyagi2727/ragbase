@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ResultsData } from "./data.ts";
-import { differenceSentence, groupQuestions, headline, timeSentence } from "./results.ts";
+import { differenceSentence, groupQuestions, headline, samenessSentence, timeSentence } from "./results.ts";
 import { NumbersTable } from "./NumbersTable.tsx";
 import { WaitChart } from "./WaitChart.tsx";
 
@@ -17,7 +17,10 @@ export function ResultsView({ data, races, repo }: Props) {
     <>
       <div className="intro finding">
         <h1>{headline(comparison, result.questions.length)}</h1>
-        <p className="result">{differenceSentence(comparison, approaches)} {timeSentence(comparison, result, approaches)}</p>
+        <p className="result">
+          {samenessSentence(result, comparison)} {differenceSentence(comparison, approaches)}{" "}
+          {timeSentence(comparison, result, approaches)}
+        </p>
       </div>
       <div className="reading">
         {table ? <p>Each approach answered every question {result.repeats} times.</p> : (
