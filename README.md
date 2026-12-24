@@ -180,9 +180,15 @@ measured, each separately:
 - **Verifier challenge set** (per labelled claim), **tabular security suite**
   (per case), and a calibrated local **LLM judge** used as supporting
   evidence only.
+- **Two readings**, per response: a language model read every Standard and
+  Agentic answer against the source documents, twice, because the keyword
+  check can pass a wrong answer. No person has marked all the answers.
 
-Findings: under the tested conditions **Standard RAG was stronger overall**
-and made fewer model calls than the agent, with lower latency. The
+Findings: on these 42 questions the agent got **fewer answers right** than the
+single search (Standard RAG). It also made 3.4 times the model calls and took
+about twice as long at the median (1.82 s against 0.82 s). The keyword check
+and both readings point the same way. How clear the gap is depends on how
+partly right answers are counted ([results](#results)). The
 benchmark exposed two genuine agent defects — comparison questions searched
 documents in alphabetical order, and partly hedged answers were treated as
 refusals — which were fixed and re-measured in separately labelled runs.
@@ -199,27 +205,71 @@ just its answering strategy.
 
 | Metric (unit · denominator per system) | Original RAGBase | Standard RAG | Agentic RAG |
 |---|---|---|---|
-| Correct, keyword proxy (per response · 126) | 0.71 (89/126) | **0.83** (104/126) | 0.79 (99/126) |
+| Correct, keyword proxy (per response · 126) | 0.71 (89/126) | 0.83 (104/126) | 0.79 (99/126) |
 | Wrongly declined an answerable question (per response · 102 responses to the 34 fully answerable questions) | 0.09 (9/102) | 0.00 (0/102) | 0.04 (4/102) |
 | Expected evidence among the first 5 passages retrieved — a fixed budget; the agent can gather more (mean per-response share · 111 responses to the 37 questions with expected evidence) | 0.86 | 0.97 | 0.98 |
 | Model calls per response (mean · 126) | 1 | 1 | 3.4 |
-| Latency per response, median / 95th percentile (wall clock · 126) | 1.02 / 1.66 s | 0.82 / 1.42 s | 1.77 / 6.86 s |
+| Latency per response, median / 95th percentile (wall clock · 126) | 1.03 / 1.66 s | 0.82 / 1.42 s | 1.82 / 6.86 s |
 
-- Under these conditions **Standard RAG was stronger overall** and made
-  fewer model calls than the agent, with lower latency. At the category
-  level, Agentic RAG exceeded Standard RAG only on conflicting-information
-  questions in this small benchmark; both modes remain weak on
-  multi-document synthesis and false premises.
+**The keyword check passed wrong answers, so the answers were also read.** A
+language model read each of the 125 different Standard and Agentic answers
+(252 responses) against the source documents, twice, in separate readings. It
+did not see which approach wrote an answer or how it was scored. An answer is
+**partly right** when the right answer is there, but it is contradicted,
+incomplete or mixed with something false. The keyword scores are unchanged and
+shown first:
+
+| Scored by | Partly right answers | Agentic | Standard | Difference in points (95% range) | Questions only Agentic / only Standard got right | Exact test |
+|---|---|---|---|---|---|---|
+| Keyword check | not detected | 99/126 | 104/126 | -4.0 (-11.1 to +2.4) | 1 / 2 | 1.000 |
+| First reading | count as wrong | 89/126 | 107/126 | -14.3 (-24.6 to -5.6) | 0 / 8 | 0.008 |
+| Second reading | count as wrong | 91/126 | 108/126 | -13.5 (-23.8 to -4.8) | 0 / 7 | 0.016 |
+| First reading | count as right | 99/126 | 113/126 | -11.1 (-21.4 to -1.6) | 1 / 5 | 0.219 |
+| Second reading | count as right | 105/126 | 116/126 | -8.7 (-19.0 to +0.8) | 1 / 5 | 0.219 |
+
+- **The agent got fewer answers right on these 42 questions**, however they
+  are scored. If partly right answers count as wrong, both readings show a
+  clear gap. If they count as right, the gap isn't clear: one
+  of the two ranges includes zero, and the exact test gives 0.219 both times.
+- **The keyword check passed eight agent answers that both readings mark
+  wrong**, and no such Standard answer: C04 in 3 of 3 runs, V03 in 3 of 3 and
+  FP03 in 2 of 3. For example, C04 asks whether the two travel policies agree
+  on when receipts are required. They do, but the agent said they "do not
+  agree". It passed because it mentions the 25-dollar limit.
+- **The readings can be wrong too.** A language model did them, and no person
+  has marked all the answers. The Original code's answers were not read. The
+  marks and reasons are in
+  [evals/published/2026-10-15_llama3.2-3b_readings.json](evals/published/2026-10-15_llama3.2-3b_readings.json),
+  and `python -m evals.readings` recomputes the table without a model.
+- This is one model (`llama3.2` 3B), one machine and 42 questions. The agent
+  was also fixed on these same questions, so they are not a fresh test of it.
+- The agent cost more: 3.4 times the model calls, and about twice the time at
+  the median (1.82 s against 0.82 s).
+- The categories are too small to name a winner. The agent is ahead in two of
+  them, each in only one of the five scorings above:
+  - Conflicting information, by the keyword check (11 of 12 against 9). That
+    lead comes from C02, where its two passing answers contradict themselves.
+    Both readings put Standard RAG ahead there.
+  - Multi-document questions, in the second reading if partly right answers
+    count as right (13 of 15 against 12). The other four scorings put Standard
+    RAG ahead there.
 - **The evaluation found an agent defect**: comparison questions searched
   documents in alphabetical order. After the fix, in a separately labelled
   run scored with the same final scorer, Agentic RAG's keyword-proxy
   correctness rose from **0.66 (83/126) to 0.79 (99/126)**. The pre-fix
-  results are preserved.
+  results are preserved. The answers from before the fix were not read, so
+  this gain is measured by the keyword check only.
 - **Keyword-proxy correctness** means the response contains every reviewed
   required fact and no known-wrong statement. It is not human-verified
   semantic accuracy, and these figures are specific to this benchmark —
   not a measure of production accuracy or hallucination rates. The claim
   verifier, tabular feature and LLM judge each have documented error rates.
+
+Every scored answer behind the table's correctness, declining, model-call and
+latency figures is in
+[evals/published/2026-10-15_llama3.2-3b.json](evals/published/2026-10-15_llama3.2-3b.json).
+The answers behind the earlier 0.66 (83/126), from before the fix, are not in
+that file.
 
 Metric definitions, citation results, categories, the defect and its fix,
 verifier, tabular and judge results, and limitations:
@@ -291,15 +341,19 @@ changes; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#updating-the-deployment).
 
 ## Known limitations
 
-- Standard RAG outperformed Agentic RAG overall on the benchmark; the agent
-  costs more model calls and time.
-- Multi-document synthesis, false-premise questions and some two-step
-  questions remain weak in both modes.
+- On the benchmark the agent got fewer answers right than Standard RAG, and it
+  costs more model calls and time. How clear the gap is depends on how partly
+  right answers are counted.
+- Multi-document questions remain weak in both modes, and neither corrected
+  the false premise in question FP01 without contradicting itself. On FP02 all
+  six Standard and Agentic answers give the right approval rule, but none says
+  that the question's premise is wrong.
 - The claim verifier is a small model: it rejects some supported claims and
   accepts some incorrect ones. Citations show provenance, not correctness.
 - Tabular Q&A answers most but not all questions in its test suite.
 - The evaluation uses one small local model, one machine and 42 synthetic
-  questions; the keyword proxy and the LLM judge are both fallible.
+  questions. The keyword proxy, the LLM judge and the two readings can all be
+  wrong.
 - Not a production service: no authentication, multi-user deployment or
   persistent storage beyond the local index.
 

@@ -128,7 +128,11 @@ def test_methodology_section_has_no_numerical_results(app):
     from ui import methodology
 
     app.run()
-    assert "Standard RAG outperformed Agentic RAG" in methodology.TEXT
+    text = " ".join(methodology.TEXT.split())
+    assert "the agent got **fewer answers right** than the single search" in text
+    assert "How clear the gap is depends on how partly right answers are counted" in text
+    assert "a language model read every" in text and "no person has marked all the answers" in text
+    assert "no clear difference" not in text and "outperformed" not in text
     assert not re.search(r"\d+(\.\d+)?\s*%|\b0\.\d{2}\b", methodology.TEXT)
 
 

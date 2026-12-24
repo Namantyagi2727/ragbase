@@ -41,6 +41,7 @@ behavior.
 | Metric | Unit | Denominator per system |
 |---|---|---|
 | **Correct (keyword proxy)** — every reviewed required fact present and no known-wrong statement (including inconsistent before/after figures on comparison questions); for unanswerable questions, a refusal; for partially answerable ones, the available facts plus a statement that the rest is missing | Per response | 126 |
+| **Read as right** — a language model read the answer against the source documents and marked it right, partly right or wrong; done twice ([details](#keyword-scores-and-two-readings)) | Per response | 126; the original code's answers were not read |
 | **Wrongly declined** — a full refusal to a fully answerable question | Per response | 102 (34 questions × 3) |
 | **Correctly declined** — a refusal to an unanswerable question | Per response | 15 (5 × 3) |
 | **Expected evidence among the first 5 passages** — share of the question's expected evidence passages (matched by text and source document) found among the first five passages each system retrieved, in retrieval order. A fixed budget for comparability: the complex Agentic route can gather more passages (see above), which this metric does not count | Per response, then mean | 111 (37 questions with expected evidence × 3) |
@@ -57,9 +58,15 @@ it; it does not mean a score of zero.
 
 ## Headline results
 
+The correctness, declining, model-call, retrieval-call and latency figures
+come from the scored answers in
+[`evals/published/2026-10-15_llama3.2-3b.json`](../evals/published/2026-10-15_llama3.2-3b.json):
+the final run's Standard and Agentic answers, and the Original answers from the
+initial run. The retrieval, citation and token figures are not in that file.
+
 | Metric | Original | Standard | Agentic |
 |---|---|---|---|
-| Correct (keyword proxy) | 0.71 (89/126) | **0.83** (104/126) | 0.79 (99/126) |
+| Correct (keyword proxy) | 0.71 (89/126) | 0.83 (104/126) | 0.79 (99/126) |
 | Wrongly declined answerable questions | 0.09 (9/102) | 0.00 (0/102) | 0.04 (4/102) |
 | Correctly declined unanswerable questions | 1.00 (15/15) | 1.00 (15/15) | 1.00 (15/15) |
 | Expected evidence among the first 5 passages | 0.86 | 0.97 | 0.98 |
@@ -69,13 +76,93 @@ it; it does not mean a score of zero.
 | Model calls per response | 1 | 1 | 3.4 |
 | Retrieval calls per response | 1 | 1 | 1.6 |
 | Prompt / completion tokens per response | not recorded | 693 / 35 | 2,151 / 170 |
-| Latency, median / 95th percentile | 1.02 / 1.66 s | 0.82 / 1.42 s | 1.77 / 6.86 s |
+| Latency, median / 95th percentile | 1.03 / 1.66 s | 0.82 / 1.42 s | 1.82 / 6.86 s |
 
-Per question (majority over three repeats), Agentic RAG was right where
-Standard RAG was wrong on 1 question, wrong where Standard was right on 2,
-and the two agreed on 39. Under these conditions Standard RAG was stronger
-overall and made fewer model calls; the agent's additional calls did not
-improve keyword-proxy correctness.
+On these 42 questions the agent got fewer answers right than the single search
+(Standard RAG). It also made 3.4 times the model calls and took about twice as
+long at the median (1.82 s against 0.82 s).
+
+## Keyword scores and two readings
+
+The keyword check looks for expected facts and known-wrong statements, so it
+can pass an answer that says the opposite of the truth. For that reason a
+language model read every different Standard and Agentic answer against the
+source documents: 125 answers, covering all 252 responses. It did this twice,
+in separate readings, without seeing which approach wrote an answer or how it
+was scored. The Original code's answers were not read.
+
+**No person has marked all the answers.** The readings can be wrong too. They
+gave the same mark to 119 of the 125 answers. They were added after the keyword
+scores were known, so they were not part of the original plan.
+
+An answer is **partly right** when the right answer is there, but it is
+contradicted, incomplete or mixed with something false. The readings file calls
+this mark "mixed". The table counts these answers both ways, as wrong and as
+right.
+
+The notes that the agent adds after an answer (lines starting with ">") were
+left out of both readings. Some of them warn that a statement could not be
+confirmed.
+
+| Scored by | Partly right answers | Agentic | Standard | Difference in points (95% range) | Questions only Agentic / only Standard got right | Exact test |
+|---|---|---|---|---|---|---|
+| Keyword check | not detected | 99/126 | 104/126 | -4.0 (-11.1 to +2.4) | 1 / 2 | 1.000 |
+| First reading | count as wrong | 89/126 | 107/126 | -14.3 (-24.6 to -5.6) | 0 / 8 | 0.008 |
+| Second reading | count as wrong | 91/126 | 108/126 | -13.5 (-23.8 to -4.8) | 0 / 7 | 0.016 |
+| First reading | count as right | 99/126 | 113/126 | -11.1 (-21.4 to -1.6) | 1 / 5 | 0.219 |
+| Second reading | count as right | 105/126 | 116/126 | -8.7 (-19.0 to +0.8) | 1 / 5 | 0.219 |
+
+- **Difference** is Agentic minus Standard, averaged over the 42 questions. The
+  95% range comes from redrawing the questions 100,000 times.
+- **Questions only one got right** compares the result in most of the three
+  runs. The **exact test** asks how often a split at least this uneven would
+  happen by chance (a two-sided sign test).
+- On this page, a gap is **clear** only if, in both readings, the 95% range
+  leaves out zero and the exact test is below 0.05.
+
+What the table shows:
+
+- **All five rows point the same way**: the agent got fewer answers right.
+- **How clear the gap is depends on how partly right answers are counted.** If
+  they count as wrong, the gap is clear: both ranges leave out zero, and the
+  exact test gives 0.008 and 0.016. If they count as right, it isn't: one of
+  the two ranges includes zero, and the exact test gives 0.219 both times.
+- **The keyword check alone doesn't separate the two.** Its range includes zero
+  and its exact test gives 1.000. Only Agentic RAG was scored right on C02, and
+  only Standard RAG on V05 and V06.
+- **The two readings treated incomplete answers differently.** Nine responses
+  (all six on M02, and one agent response each on M03, M04 and M05) are wrong
+  in the first reading and partly right in the second. That is why the two
+  readings differ in the "count as right" rows.
+- **C02 is the agent's only win, and it rests on contradictions.** One of its
+  passing answers says someone in probation is not allowed to work remotely at
+  all and then gives two days. The other gives two days and then calls the
+  limit unclear. If partly right answers count as
+  wrong, the agent wins no question.
+
+### Wrong answers that the keyword check passed
+
+The keyword check passed eight agent answers that both readings mark wrong. It
+passed no Standard answer that either reading marks wrong.
+
+| Question | Agent runs | What the agent said | What the documents say |
+|---|---|---|---|
+| C04: do the two travel policies agree on when receipts are required? | 3 of 3 | They "do not agree" | They agree: above 25 dollars in both |
+| V03: how did the flight length for business class change? | 3 of 3 | The 2024 policy does not specify one. They also say that economy is required for flights under eight hours | Eight hours or longer in 2024 |
+| FP03: how much alcohol can be claimed per day under the 2024 policy? | 2 of 3 | "I don't have enough information". They also say that alcohol is not reimbursable under the 2023 policy | None: alcohol is not reimbursable in 2024 either |
+
+It also failed twelve answers that both readings mark right: six from each
+approach, on FP02 and M01. The six FP02 answers give the right approval rule,
+but none says that the question's premise is wrong, which the reviewed answer
+asks for.
+
+The keyword scores have not been changed. Every mark, with reasons, is in
+[`evals/published/2026-10-15_llama3.2-3b_readings.json`](../evals/published/2026-10-15_llama3.2-3b_readings.json).
+To recompute the table from the published files, without a model:
+
+```bash
+python -m evals.readings
+```
 
 ## By category (keyword proxy, per response)
 
@@ -92,6 +179,26 @@ improve keyword-proxy correctness.
 
 Categories are small (two to eight questions), so one question moves a
 category score noticeably.
+
+The same categories by keyword check and by reading, as the number of responses
+right. For the readings, the first number counts partly right answers
+as wrong, and the number in brackets counts them as right:
+
+| Category (responses per approach) | Standard: keywords | First reading | Second reading | Agentic: keywords | First reading | Second reading |
+|---|---|---|---|---|---|---|
+| Direct factual (24) | 24 | 24 (24) | 24 (24) | 24 | 24 (24) | 24 (24) |
+| Citation precision (9) | 9 | 9 (9) | 9 (9) | 9 | 8 (9) | 8 (9) |
+| Unanswerable (15) | 15 | 15 (15) | 15 (15) | 15 | 15 (15) | 15 (15) |
+| Partially answerable (9) | 9 | 9 (9) | 9 (9) | 9 | 9 (9) | 9 (9) |
+| Version comparison (18) | 17 | 17 (17) | 17 (17) | 13 | 7 (10) | 9 (10) |
+| Conflicting information (12) | 9 | 8 (9) | 8 (9) | 11 | 6 (8) | 6 (8) |
+| Two-step (6) | 5 | 4 (5) | 5 (5) | 4 | 3 (4) | 3 (4) |
+| Regression (9) | 7 | 7 (7) | 7 (7) | 7 | 7 (7) | 7 (7) |
+| Multi-document (15) | 6 | 8 (9) | 8 (12) | 4 | 6 (7) | 6 (13) |
+| False premise (9) | 3 | 6 (9) | 6 (9) | 3 | 4 (6) | 4 (6) |
+
+The agent's keyword lead on conflicting information does not hold up when the
+answers are read. The categories are too small to name a winner in any of them.
 
 ## A defect the evaluation found, and its fix
 
@@ -112,6 +219,10 @@ the same final scorer; the pre-fix run is preserved unchanged.
 The second fix stopped answers containing facts plus "the evidence does not
 specify…" from being treated as refusals; it did not change overall
 correctness. Standard RAG's answers were byte-identical across all runs.
+
+These are keyword scores. Only the final run's answers were read, so the gain
+from the fix is measured by keywords only. Of the 13 final version-comparison
+answers that passed, three are the wrong V03 answers listed above.
 
 ### Scorer changes, reported separately
 
@@ -135,7 +246,8 @@ changes (keyword-proxy correctness):
 | Tabular Q&A | 6 of 9 functional cases correct (failures were extra filters added by the model); no security violations observed in checks of file state and blocked execution | Per case (9), identical across 3 runs |
 | LLM judge (local `gemma3:12b`) | Matched 20 of 22 hand-written calibration answers (two known-incorrect answers passed); agreed with the keyword proxy on 26 of 30 subset judgments | Per calibration answer; per judgment |
 
-The judge is supporting evidence only, not ground truth.
+The judge is supporting evidence only, not ground truth. It graded a subset
+and did not do the two readings above.
 
 ## Limitations
 
@@ -143,6 +255,13 @@ The judge is supporting evidence only, not ground truth.
   answers that contain the right terms in a wrong statement; it is not
   semantic correctness. The LLM judge has passed wrong answers and failed
   correct ones.
+- A language model did the two readings. They can be wrong, and both could make
+  the same mistake. No person has marked all the answers.
+- The agent was fixed on these same 42 questions, so they are not a fresh test
+  of it.
+- The wrongly-declined figures count only answers classed as full refusals.
+  The two FP03 answers above open with "I don't have enough information" and
+  are not counted.
 - Citation validity shows that cited IDs refer to retrieved passages, not
   that the passages support the claims; the claim verifier is a small model
   with the error rates above.
@@ -195,10 +314,13 @@ python -m evals compare --run first=evals/results/run-a --run second=evals/resul
 
 Two caveats:
 
-- The raw outputs of the runs reported on this page (the initial, post-fix
-  and final runs) are kept locally and are not in the public repository, so
-  the exact historical comparison cannot be regenerated without those saved
-  artifacts. A fresh run is an independent measurement of the same
+- The final run's scored answers are public, together with the Original
+  answers from the initial run, in
+  [`evals/published/2026-10-15_llama3.2-3b.json`](../evals/published/2026-10-15_llama3.2-3b.json).
+  The agentic answers of the initial and post-fix runs, and the full traces of
+  all runs, are kept locally and are not in the public repository. So the
+  before-and-after and scorer-change tables on this page cannot be regenerated
+  from the repository. A fresh run is an independent measurement of the same
   benchmark.
 - Outputs depend on hardware, the Ollama version and the model build. With
   fixed seeds, Standard RAG's answers were byte-identical across separate

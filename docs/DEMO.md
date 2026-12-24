@@ -83,6 +83,11 @@ the trace shows both policies were searched:
 ## Ground rules for presenting
 
 - Say "recorded" for anything shown on the public showcase.
-- Don't describe Agentic RAG as better overall: on the benchmark, Standard
-  RAG performed best at a fraction of the cost.
-- Describe correctness figures, when published, as a keyword proxy.
+- Say that on these 42 questions the agent got fewer answers right than the
+  single search, and took about twice as long. Add that how clear the gap is
+  depends on how partly right answers are counted: those where the right answer
+  is there, but contradicted, incomplete or mixed with something false.
+- Don't turn that into a general claim: it is one small model, one machine and
+  42 questions, and the agent was fixed on these same questions.
+- Say how a correctness figure was scored: by the keyword check, or by a
+  language model that read the answers. No person has marked all of them.

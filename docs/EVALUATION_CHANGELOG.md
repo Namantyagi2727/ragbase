@@ -55,6 +55,30 @@ require the same source passages.
 | 1.1 | Verifier challenge results counted per distinct claim; repeats at temperature 0 are not counted as separate cases, and a claim whose repeats disagree is reported as inconsistent | Same verdicts, different denominators |
 | 1.2 | Abstention re-derived from the answer text with the clause-level classifier, for every mode | Reclassifies answers that state facts plus a gap (e.g. M03, Original P02) as answers |
 | 1.2 | Comparison-consistency check where labels (1.3) state an old → new change: wrong pairings ("from 75 to 60" when the change is 75 → 90), reversed figures and the opposite direction fail. Narrow and deterministic; it does not establish semantic correctness | None for cases without a comparison label |
+| 2026-12-23 (scorer stays 1.2) | The median now averages the two middle values when the count is even, instead of taking the lower one | Agentic median latency moves from 1.77 to 1.82 s and Original from 1.02 to 1.03 s; Standard stays at 0.82 s. The 95th percentile, the 95% range, scores, saved answers and result files are unchanged |
+
+## Two readings of the published answers (2026-12-23)
+
+A language model read every different Standard and Agentic answer from
+`final-2026-10-15` against the source documents, twice, in separate readings:
+125 answers, covering 252 responses. It did not see which approach wrote an
+answer or how it was scored. No person has marked all the answers, and the
+readings can be wrong too. The Original code's answers were not read.
+
+- **Why:** the keyword check passed eight agent answers that both readings mark
+  wrong (C04 in 3 of 3 runs, V03 in 3 of 3, FP03 in 2 of 3), and no such
+  Standard answer.
+- **What changed:** the published finding. "No clear difference in correct
+  answers" is replaced by: the agent got fewer answers right on these 42
+  questions, and how clear the gap is depends on how partly right answers are
+  counted. Partly right means that the right answer is there, but it is
+  contradicted, incomplete or mixed with something false.
+- **What did not change:** the saved answers, labels, scorer and keyword scores
+  (99/126 Agentic, 104/126 Standard).
+- **Where:** the marks are in
+  `evals/published/2026-10-15_llama3.2-3b_readings.json`, and
+  `python -m evals.readings` recomputes the figures. The table is in
+  [EVALUATION.md](EVALUATION.md#keyword-scores-and-two-readings).
 
 ## LLM judge
 
@@ -69,6 +93,15 @@ The judge is supporting evidence, not ground truth.
 ## Known limitations (recorded at the end of Phase 3)
 
 - Standard RAG still outperforms Agentic RAG overall on the reviewed benchmark.
+  *(Corrected 2026-12-22: too strong. Per question the two agreed on 39 of 42,
+  only the agent was right on 1 and only Standard RAG on 2, which is no clear
+  difference in correct answers. The clear difference is cost.)*
+  *(Corrected 2026-12-23: the 2026-12-22 correction was itself wrong. It relied
+  on the keyword check alone, which had passed eight wrong agent answers and no
+  such Standard answer. The keyword check and both readings all have the agent
+  getting fewer answers right. The gap is clear in both readings if partly
+  right answers count as wrong, and not clear if they count as right. See
+  [the two readings](#two-readings-of-the-published-answers-2026-12-23).)*
 - Multi-document synthesis and two-step tasks remain weak in both modes.
 - Agentic mode uses more model calls and has higher latency than Standard RAG.
 - The verifier rejects some supported claims and accepts some incorrect ones

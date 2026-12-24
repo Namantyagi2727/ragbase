@@ -562,6 +562,13 @@ the pre-fix baseline and were not overwritten.
   tuned further. Earlier judgments are kept.
 - Known limitations are listed in `docs/EVALUATION_CHANGELOG.md`. Standard
   RAG still outperforms Agentic RAG overall on the reviewed benchmark.
+  *(Corrected 2026-12-22: too strong; see the note in that file.)*
+  *(Corrected 2026-12-23: that correction was itself wrong, because it relied
+  on a keyword check that had passed eight wrong agent answers. The agent got
+  fewer answers right on these 42 questions. How clear the gap is depends on
+  how partly right answers are counted: those where the right answer is there,
+  but contradicted, incomplete or mixed with something false. See the same
+  file.)*
 
 ## Phase 4 — Streamlit UI and public showcase (closed)
 

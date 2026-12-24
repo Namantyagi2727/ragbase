@@ -257,8 +257,11 @@ def _mean(values) -> float | None:
 
 
 def percentile(values: list[float], p: float) -> float | None:
+    """The usual median at 50 (an even count averages the middle two), nearest rank everywhere else."""
     if not values:
         return None
+    if p == 50:
+        return round(statistics.median(values), 3)
     s = sorted(values)
     return round(s[min(len(s) - 1, max(0, math.ceil(p / 100 * len(s)) - 1))], 3)
 
