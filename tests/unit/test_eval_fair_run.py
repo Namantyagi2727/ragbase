@@ -12,11 +12,13 @@ import pytest
 
 import config
 from answer_rules import ANSWER_LINE, SHARED_RULES
+from agent.team_prompts import Note
 from evals import compare, dataset, judge, report, runner
 from evals.__main__ import main as cli
 from evals.meter import MeteredModel, PromptTooLongError, estimate_tokens
 from llm.base import LLMResponseError, LLMResult, LLMTimeoutError, LLMUnavailableError
 from llm.ollama import OllamaChatModel
+from llm.structured import complete_structured, parse_model
 from tests.unit import eval_helpers as h
 
 THREE = ["standard", "agentic", "everything"]
@@ -122,8 +124,8 @@ def test_the_slice_has_the_titles_of_the_full_documents():
 
 def _interrupted(tmp_path, **fields):
     cfg = h.config_for(tmp_path, modes=["standard"], **fields)
-    with pytest.raises(RuntimeError):
-        h.run(cfg, h.Server(fail_at=3, error=RuntimeError("power cut")))
+    with pytest.raises(KeyboardInterrupt):
+        h.run(cfg, h.Server(fail_at=3, error=KeyboardInterrupt("power cut")))
     return cfg
 
 
@@ -530,6 +532,7 @@ def test_the_team_runs_under_the_same_conditions_and_its_work_is_saved(locked_fi
     assert [(a["name"], a["task"], a["llm_calls"], a["retrieval_calls"]) for a in rec["agents"]] == work
     assert [(c["agent"], c["task"]) for c in rec["calls"]] == [w[:2] for w in work]     # every call knows who made it
     assert rec["llm_calls"] == 7 and rec["retrieval_calls"] == 3 and rec["sent_back"] and rec["checker_verdict"] == "sent_back"
+    assert rec["sent_back_by"] in ("checker", "both") and rec["checker_reply"]["problems"] == ["Beta is missing."]
     assert rec["passages_read"] == 2 and rec["passage_reads"] > 2 and rec["failures"] == [] and rec["researchers"] == 2
     assert rec["events"][0]["data"]["questions"] and rec["trace"][0].startswith("plan: ") and rec["plan"]
     assert rec["search_s"] >= 0 and rec["model_s"] >= 0 and rec["revision_count"] == 1
@@ -644,8 +647,8 @@ def test_a_crash_keeps_the_saved_answers_and_resuming_repeats_none(locked_file, 
     whole = h.config_for(tmp_path, out_dir=str(tmp_path / "whole"), repeats=2)
     h.run(whole)
     cfg = h.config_for(tmp_path, repeats=2)
-    with pytest.raises(RuntimeError, match="power cut"):
-        h.run(cfg, h.Server(fail_at=9, error=RuntimeError("power cut")))
+    with pytest.raises(KeyboardInterrupt, match="power cut"):
+        h.run(cfg, h.Server(fail_at=9, error=KeyboardInterrupt("power cut")))
     saved = h.records(cfg)
     assert 0 < len(saved) < 24
     with open(tmp_path / "run/records.jsonl", "a") as f:
@@ -672,16 +675,16 @@ def test_a_dead_server_stops_a_fair_run_instead_of_counting_as_wrong_answers(loc
 class Broken(h.Server):
     """A real Ollama client whose server answers with an HTTP error to one approach of one question."""
 
-    def __init__(self, status, question="version 2?", works_in_between=True):
+    def __init__(self, status, question="version 2?", works_in_between=True, said="runner stopped"):
         super().__init__()
-        self.status, self.question, self.works = status, question, works_in_between
+        self.status, self.question, self.works, self.said = status, question, works_in_between, said
         self.down = False
 
     def complete(self, messages, **kwargs):
         if self.down or self.question in messages[-1]["content"]:
             self.down = not self.works
             self.prompts.append(messages)
-            transport = httpx.MockTransport(lambda _: httpx.Response(self.status, json={"error": "runner stopped"}))
+            transport = httpx.MockTransport(lambda _: httpx.Response(self.status, json={"error": self.said}))
             return OllamaChatModel(model="tiny", transport=transport).complete(messages, **kwargs)
         return super().complete(messages, **kwargs)
 
@@ -775,8 +778,8 @@ def test_a_prompt_that_is_too_long_counts_as_an_error_and_the_run_goes_on(locked
 
 def test_saved_answers_are_never_rewritten_and_the_config_is_replaced_whole(locked_file, tmp_path, monkeypatch):
     cfg = h.config_for(tmp_path, modes=["standard"])
-    with pytest.raises(RuntimeError):
-        h.run(cfg, h.Server(fail_at=4, error=RuntimeError("power cut")))
+    with pytest.raises(KeyboardInterrupt):
+        h.run(cfg, h.Server(fail_at=4, error=KeyboardInterrupt("power cut")))
     path = tmp_path / "run/records.jsonl"
     whole = path.read_bytes()
     path.write_bytes(whole + b'{"mode": "sta')
@@ -803,16 +806,217 @@ def test_every_start_of_a_fair_run_is_kept(locked_file, tmp_path, monkeypatch):
         if works:
             h.run(cfg)
         else:
-            with pytest.raises(RuntimeError):
-                h.run(cfg, h.Server(fail_at=4, error=RuntimeError("power cut")))
+            with pytest.raises(KeyboardInterrupt):
+                h.run(cfg, h.Server(fail_at=4, error=KeyboardInterrupt("power cut")))
     starts = json.loads((tmp_path / "run/config.json").read_text())["starts"]
     assert [(s["commit"], s["ollama_version"], s["digest"]) for s in starts] == [("one", "test", "d" * 64), ("two", "test", "d" * 64)]
 
 
-def test_other_model_errors_are_recorded_as_before(locked_file, tmp_path):
+def test_a_reply_that_is_not_ollamas_format_is_the_servers_failure_and_not_the_models(locked_file, tmp_path):
     cfg = h.config_for(tmp_path, modes=["standard"])
-    h.run(cfg, h.Server(fail_at=2, error=LLMResponseError("Malformed response from Ollama")))
-    assert [bool(r.get("error")) for r in h.records(cfg)] == [True, False, False, False]
+    with pytest.raises(LLMUnavailableError):
+        h.run(cfg, h.Server(fail_at=2, error=LLMResponseError("Malformed response from Ollama")))
+    assert not h.records(cfg)
+    h.run(h.config_for(tmp_path, modes=["standard"], fair=False, out_dir=str(tmp_path / "app")),
+          h.Server(fail_at=2, error=LLMResponseError("Malformed response from Ollama")))      # recorded as before
+
+
+class Hanging(h.Server):
+    """Doesn't answer in time: one question, or everything from then on."""
+
+    def __init__(self, everything):
+        super().__init__()
+        self.everything, self.hangs, self.limits = everything, False, []
+
+    def complete(self, messages, **kwargs):
+        self.limits.append(kwargs.get("timeout_s"))
+        if self.hangs and self.everything or "version 2?" in messages[-1]["content"]:
+            self.hangs = True
+            self.prompts.append(messages)
+            raise LLMTimeoutError("Ollama did not respond within 600s")
+        return super().complete(messages, **kwargs)
+
+
+@pytest.mark.parametrize("mode", ["standard", "agentic", "team"])
+def test_a_timeout_only_counts_if_the_server_still_answers_a_short_prompt(locked_file, tmp_path, mode):
+    cfg = h.config_for(tmp_path, modes=[mode])
+    for _ in range(3):                                                     # a hanging server never becomes a wrong answer
+        with pytest.raises(LLMUnavailableError, match="D2 .*didn't answer a short test prompt either"):
+            h.run(cfg, Hanging(everything=True))
+        assert [r["case_id"] for r in h.records(cfg)] == ["D1"]
+    server = Hanging(everything=False)
+    h.run(cfg, server)
+    recs = {r["case_id"]: r for r in h.records(cfg)}
+    assert len(recs) == 4 and [q for q, r in recs.items() if "LLMTimeoutError" in json.dumps(r["calls"])] == ["D2"]
+    assert len(recs["D2"]["failed_attempts"]) == 3 and runner.PROBE_TIMEOUT_S in server.limits
+    if mode != "team":                                                     # the team's researchers can fail one by one
+        assert recs["D2"]["error"] and runner.failure_kind(recs["D2"]) == "timeout"
+
+
+def test_every_line_of_progress_counts_errors_and_timeouts(locked_file, tmp_path):
+    lines = []
+    h.run(h.config_for(tmp_path, modes=["standard"]), Hanging(everything=False), progress=lines.append)
+    assert "D1" in lines[0] and "0 errors, 0 timeouts so far" in lines[0]
+    assert "D2 timeout" in lines[1] and all("0 errors, 1 timeouts so far" in x for x in lines[1:])
+    cfg = h.config_for(tmp_path, modes=["standard", "no_documents"])
+    h.run(cfg, progress=lines.append)                                      # and keeps counting after a restart
+    assert "0 errors, 1 timeouts so far" in lines[-1]
+
+
+class TooLongForIt(h.Server):
+    """Fails on every prompt above a size, as a server that runs out of memory does."""
+
+    def __init__(self, limit, said="out of memory at 0x1234"):
+        super().__init__()
+        self.limit, self.said = limit, said
+
+    def complete(self, messages, **kwargs):
+        if estimate_tokens(messages) > self.limit:
+            self.prompts.append(messages)
+            raise LLMResponseError("Ollama returned HTTP 500", http_status=500, detail=self.said)
+        return super().complete(messages, **kwargs)
+
+
+def test_a_server_that_fails_on_all_long_prompts_never_saves_a_wrong_answer(locked_file, tmp_path):
+    cfg = h.config_for(tmp_path, modes=["standard"])
+    for said in ("out of memory at 0x1234", "out of memory at 0x9999", "out of memory at 0x1111"):
+        server = TooLongForIt(300, said)
+        with pytest.raises(LLMUnavailableError):
+            h.run(cfg, server)
+        assert not h.records(cfg)
+    failed, proof = (estimate_tokens(p) for p in server.prompts[-2:])      # a neutral prompt of about the same length
+    assert 0.9 * failed <= proof <= 1.1 * failed
+    assert "OK" in server.prompts[-1][-1]["content"] and "Alpha" not in server.prompts[-1][-1]["content"]
+
+
+def test_only_the_same_message_counts_as_the_same_failure(locked_file, tmp_path):
+    cfg = h.config_for(tmp_path, modes=["standard"], case_ids=["D2"])
+    for said, saved in (("runner 11 stopped", 0), ("model is loading", 0), ("runner 22 stopped", 1)):
+        server = Broken(500, said=said)
+        if saved:
+            h.run(cfg, server)
+        else:
+            with pytest.raises(LLMUnavailableError):
+                h.run(cfg, server)
+        assert len(h.records(cfg)) == saved
+
+
+def test_several_answers_in_a_row_that_fail_this_way_stop_the_run_for_good(locked_file, tmp_path):
+    cfg = h.config_for(tmp_path, modes=["standard"])
+    for _ in range(12):
+        with pytest.raises(LLMUnavailableError) as e:
+            h.run(cfg, Broken(500, question="Question:"))
+    assert len(h.records(cfg)) == runner.MAX_FAILED_IN_A_ROW - 1 and "in a row" in str(e.value)
+    h.run(cfg)                                                             # once the cause is gone, it goes on
+    assert len(h.records(cfg)) == 4
+
+
+def test_half_an_emoji_in_a_reply_changes_nothing_else(locked_file, tmp_path):
+    class Emoji(SentBack):
+        team = {"You lead a team": {"questions": [{"question": "When does \ud83d Alpha open?", "documents": []}]},
+                "You are a researcher": {"notes": [{"passage": 1, "note": "It \ud83d says."}], "missing": "\ud83d", "search_again": "x \ud83d"},
+                "You check a draft answer": {"problems": ["Beta \ud83d is missing."], "verdict": "send_back", "search_for": "Beta \ud83d?"}}
+
+        def complete(self, messages, **kwargs):
+            for m in messages:
+                m["content"].encode()                                      # what sending it needs
+            result = super().complete(messages, **kwargs)
+            text = messages[0]["content"]
+            if "You plan how" in text:
+                result.text = json.dumps({"route": "complex", "subqueries": [{"query": "alpha \ud83d opens"}]})
+            elif not any(start in text for start in self.team):
+                result.text = "The Alpha depot opens at 7 \ud83d [1].\n\nAnswer: 7"
+            return result
+
+    cfg = h.config_for(tmp_path, modes=[*FOUR, "no_documents"])
+    h.run(cfg, Emoji())
+    recs = h.records(cfg)
+    assert len(recs) == 20 and not any(r.get("error") for r in recs)
+    assert all("\ufffd" in r["answer"] and "\ud83d" not in json.dumps(r, ensure_ascii=False) for r in recs)
+    assert parse_model('{"note": "a \\ud83d b \\ud83d\\ude42", "passage": 1}', Note).note == "a \ufffd b \U0001f642"
+
+
+def test_a_reply_nested_too_deeply_is_a_broken_reply(locked_file, tmp_path):
+    reply = complete_structured(Fixed('{"a":' * 100_000 + "1" + "}" * 100_000), [{"role": "user", "content": "x"}], Note)
+    assert reply.value is None and "invalid structured output" in reply.error
+
+
+class Fixed:
+    backend, model = "fake", "m"
+
+    def __init__(self, text):
+        self.text = text
+
+    def complete(self, messages, **kwargs):
+        return LLMResult(self.text, "m", "fake")
+
+
+def test_a_fault_in_our_own_code_is_a_failed_attempt_and_is_shown_as_ours(locked_file, tmp_path, monkeypatch):
+    real = runner.run_standard
+
+    def faulty(case, *args, **kwargs):
+        if case.id == "D2":
+            raise KeyError(case.question)
+        return real(case, *args, **kwargs)
+
+    monkeypatch.setattr(runner, "run_standard", faulty)
+    cfg = h.config_for(tmp_path, modes=["standard"])
+    with pytest.raises(runner.RunStopped) as e:
+        h.run(cfg)
+    assert "D2" in str(e.value) and "KeyError" in str(e.value) and "Alpha" not in str(e.value)    # never the question
+    assert [r["case_id"] for r in h.records(cfg)] == ["D1"]
+    h.run(cfg)
+    rec = h.records(cfg)[1]
+    assert rec["error"].startswith("ProgramError: KeyError") and runner.failure_kind(rec) == "our own fault"
+    assert "test_eval_fair_run.py" in rec["program_error"]["where"] and rec["failed_attempts"]
+    app = h.config_for(tmp_path, modes=["standard"], fair=False, out_dir=str(tmp_path / "app"))
+    with pytest.raises(KeyError):                                          # outside a fair run nothing changes
+        h.run(app)
+
+
+@pytest.mark.parametrize("rec,kind", [
+    ({"error": None, "answer": "x"}, None),
+    ({"answer": " "}, "broken reply"),
+    ({"error": "PromptTooLongError: x"}, "prompt too long"),
+    ({"error": "LLMTimeoutError: x"}, "timeout"),
+    ({"error": "time budget of 600s exhausted before answer", "status": "timeout"}, "timeout"),
+    ({"error": "the lead's plan failed: invalid structured output: x", "status": "failed"}, "broken reply"),
+    ({"error": "the lead's answer failed: the answer was empty", "status": "failed"}, "broken reply"),
+    ({"error": "LLMResponseError: x", "server_failed": True}, "server"),
+    ({"error": "ProgramError: KeyError"}, "our own fault"),
+    ({"error": "something else"}, "other"),
+    ({"status": "does_not_fit"}, None),
+])
+def test_failures_are_told_apart(rec, kind):
+    assert runner.failure_kind(rec) == kind
+
+
+def test_a_resume_that_finds_other_passages_is_refused(locked_file, tmp_path):
+    cfg = _interrupted(tmp_path)
+    path = tmp_path / "run/fixed_retrieval.jsonl"
+    before = path.read_text()
+    changed = before.replace("The Alpha depot", "Another depot", 1)
+    path.write_text(changed)
+    with pytest.raises(ValueError, match="other passages .*D1"):
+        h.run(cfg)
+    assert path.read_text() == changed
+    path.write_text(before)
+    h.run(cfg)
+
+
+# --- the slice --------------------------------------------------------------
+
+def test_the_slice_has_the_full_sets_development_questions_about_it():
+    full, part = (dataset.question_set(name) for name in ("nist", "nist_slice"))
+    lines = [line for line in full.cases_file.read_text().splitlines() if "slice" in json.loads(line)["tags"]]
+    assert len(lines) == 4 and part.cases_file.read_text().splitlines() == lines
+    assert dataset.case_problems(part.cases(), part.corpus_dir) == []
+
+
+def test_a_set_without_a_questions_file_says_so(locked_file, tmp_path, capsys):
+    (tmp_path / "sets/large/cases.jsonl").unlink()
+    assert cli(["run", "--set", "large", "--model", "tiny", "--out", str(tmp_path / "x")]) == 3
+    assert "The large set has no development questions" in capsys.readouterr().err
 
 
 def test_a_folder_never_mixes_two_setups(locked_file, tmp_path):
@@ -868,7 +1072,7 @@ def test_the_team_appears_in_the_reports_of_runs_that_have_it(locked_file, tmp_p
         h.run(h.config_for(tmp_path, modes=modes, out_dir=str(tmp_path / name)), SentBack())
     out = report.build(tmp_path / "with")
     assert {"team_vs_standard", "team_vs_agentic"} <= set(out["comparisons"])
-    assert out["team"]["checker_verdicts"] == {"sent_back": 4} and out["team"]["passages_read"] == 2
+    assert out["team"]["checker_verdicts"] == {"sent_back": 4} and sum(out["team"]["sent_back_by"].values()) == 4 and out["team"]["passages_read"] == 2
     md = (tmp_path / "with/report.md").read_text()
     assert "## Team" in md and "one after another" in md and "| Metric | standard | agentic | team |" in md
     row = json.loads((tmp_path / "with/scored_rows.jsonl").read_text().splitlines()[0])

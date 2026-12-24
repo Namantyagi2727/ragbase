@@ -19,6 +19,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from evals import metrics as m
+from evals.blind import check_output
 from evals.report import _fmt, load_rows, run_cases, team_info
 
 MODES = ("standard", "agentic")          # always shown
@@ -64,6 +65,8 @@ def build(runs: list[tuple[str, Path]], out_dir: Path, labels: str = "1.3",
           scoring: str | None = None, locked_file: str | None = None) -> dict:
     names = [n for n, _ in runs]
     loaded = {n: load_rows(Path(d), labels, scoring=scoring, locked_file=locked_file) for n, d in runs}
+    for n in names:
+        check_output(loaded[n][0], out_dir)
     scoring = loaded[names[0]][0]["scoring"]["scoring_version"]
     configs = [loaded[n][0]["config"] for n in names]
     sets = {(c.get("question_set", "small"), c.get("part", "dev")) for c in configs}

@@ -8,11 +8,14 @@ order, with its question, the reference answer and the evidence. key.json says w
 and goes to another folder, away from the reader. A marks file, one per reader, gives every answer
 one mark:
 
-    {"A001-5f0c2b7e": "right", "A002-91d3aa04": {"mark": "wrong", "why": "The limit is 8, not 15."}, ...}
+    {"A001-5f0c2b7e": {"mark": "right", "why": "Both limits are given."},
+     "A002-91d3aa04": {"mark": "wrong", "why": "The limit is 8, not 15."}, ...}
 
 "mixed" means partly right: the right answer is there, but it is contradicted, incomplete or mixed with
 something false. The report counts these both ways. The second half of an ID comes from the answer
-itself, so marks can't be used for other answers by mistake.
+itself, so marks can't be used for other answers by mistake. The reasons ("why") may be left out, as
+in {"A001-5f0c2b7e": "right"}, but without them a second reader who agrees on everything looks like a
+copy of the first, and a copy is refused.
 
     python -m evals blind-differences --answers answers_to_mark.json --marks FILE --marks FILE
 
@@ -31,6 +34,7 @@ import subprocess
 from pathlib import Path
 from typing import Iterable
 
+from answer_rules import _AGENT_NOTE_RE       # the notes that the scorer leaves out too
 from citations import CITE_RE
 from evals.dataset import Case
 
@@ -38,13 +42,14 @@ MARKS = ("right", "mixed", "wrong")
 SEED = 20261223
 _CITATION_RE = re.compile(rf"\s*{CITE_RE.pattern}")
 # Words that a single search has no reason to use, because nobody checks or helps it.
-_TELLS_RE = re.compile(r"\b(?:researchers?|(?:the|a) checker|(?:earlier|previous|first) (?:answer|draft)|"
-                       r"(?:corrected|revised|rewritten) answer|your feedback|sub-?questions?)\b", re.I)
+_TELLS_RE = re.compile(r"\b(?:researchers?\b|(?:the|a) checker\b|(?:earlier|previous|first) (?:answer|draft|response)\b|"
+                       r"(?:corrected|revised|rewritten|updated) (?:answer|version|response)\b|correction:|apolog|feedback\b|"
+                       r"fixed the problem|sub-?questions?\b)", re.I)
 
 
 def text_to_read(answer: str) -> str:
-    """The answer without what gives its approach away: citation numbers and the agent's notes (">" lines)."""
-    lines = [line for line in answer.splitlines() if not line.lstrip().startswith(">")]
+    """The answer without what gives its approach away: citation numbers and the agent's own notes."""
+    lines = [line for line in answer.splitlines() if not _AGENT_NOTE_RE.match(line)]
     return _CITATION_RE.sub("", "\n".join(lines)).strip()
 
 
@@ -57,6 +62,10 @@ def needs_a_mark(row: dict, modes: list[str]) -> bool:
     return row["mode"] in modes and not row.get("error") and row.get("status") != "does_not_fit"
 
 
+class PrivateFolderError(ValueError):
+    """Something with locked questions would be written where git could pick it up."""
+
+
 def check_private(folder: Path) -> None:
     """Refuse a folder where git would pick up the locked questions. Outside a repository, any folder will do."""
     folder = Path(folder).resolve()
@@ -64,8 +73,15 @@ def check_private(folder: Path) -> None:
     git = subprocess.run(["git", "check-ignore", "-q", str(folder / "answers.json")], cwd=existing, capture_output=True,
                          text=True, env={**os.environ, "LC_ALL": "C"})
     if git.returncode != 0 and "not a git repository" not in git.stderr:
-        raise ValueError(f"these answers show locked questions, and git doesn't ignore {folder}. Use another folder, "
-                         "such as one in evals/results")
+        raise PrivateFolderError(f"what is written there can show locked questions, and git doesn't ignore {folder}. Use another "
+                                 "folder, such as one in evals/results")
+
+
+def check_output(meta: dict, *folders: Path) -> None:
+    """The same for whatever is made from a run, if it is a locked one."""
+    if meta["config"].get("part") == "locked":
+        for folder in folders:
+            check_private(folder)
 
 
 def export(rows: dict[str, list[dict]], cases: dict[str, Case], modes: list[str], out_dir: Path, key_dir: Path) -> int:
@@ -105,20 +121,41 @@ def _write_answers(path: Path, answers: list[dict]) -> None:
     path.write_text(json.dumps(answers, indent=1, ensure_ascii=False) + "\n")
 
 
-def load_marks(path: Path, ids: Iterable[str]) -> dict[str, str]:
-    """{answer ID: mark}. Each of these answers needs exactly one known mark."""
+def _read_marks(path: Path) -> dict:
     def once(pairs: list[tuple]) -> dict:
         names = [name for name, _ in pairs]
         if (twice := sorted({n for n in names if names.count(n) > 1})):
             raise ValueError(f"{path}: {', '.join(twice[:5])} is marked twice")
         return dict(pairs)
 
-    ids, raw = set(ids), json.loads(Path(path).read_text(), object_pairs_hook=once)
+    if not Path(path).is_file():
+        raise ValueError(f"there is no file {path}")
+    try:
+        raw = json.loads(Path(path).read_text(), object_pairs_hook=once)
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        raise ValueError(f"{path} isn't valid JSON: {e}") from None
+    if not isinstance(raw, dict):
+        raise ValueError(f'{path} needs one object like {{"A001-5f0c2b7e": "right", ...}}, not a list')
+    return raw
+
+
+def two_readings(first: Path, second: Path, names: str = "these files") -> None:
+    """Refuse one reading that is passed twice, also as a copy with other spacing or another order."""
+    if _read_marks(first) == _read_marks(second):
+        raise ValueError(f"{names} are the same reading: {first} and {second} say exactly the same. Two readers differ at "
+                         'least in their reasons, so let each one write a "why".')
+
+
+def load_marks(path: Path, ids: Iterable[str]) -> dict[str, str]:
+    """{answer ID: mark}. Each of these answers needs exactly one known mark."""
+    ids, raw = set(ids), _read_marks(path)
+    if (empty := sorted(i for i, m in raw.items() if isinstance(m, dict) and "mark" not in m)):
+        raise ValueError(f'{path}: {", ".join(empty[:5])} has no mark. Write {{"mark": "right", "why": "..."}}')
     marks = {i: m["mark"] if isinstance(m, dict) else m for i, m in raw.items()}
     problems = [f"{len(ids)} {what} ({', '.join(sorted(ids)[:5])})" for what, ids in (
         ("answers have no mark", ids - marks.keys()),
         ("marks are for unknown answers", marks.keys() - ids),
-        (f"marks aren't one of {', '.join(MARKS)}", {i for i, m in marks.items() if m not in MARKS})) if ids]
+        (f"marks aren't one of {', '.join(MARKS)}", {i for i, m in marks.items() if str(m) not in MARKS})) if ids]
     if problems:
         raise ValueError(f"{path}: {'; '.join(problems)}")
     return marks
@@ -133,6 +170,10 @@ def export_differences(answers_file: Path, marks_files: list) -> tuple[Path, int
     """Write those answers as the readers saw them, without the marks. Returns the file, their number and the total."""
     if len(marks_files) != 2:
         raise ValueError("this compares exactly two marks files")
+    if any("=" in str(path) and not Path(path).exists() for path in marks_files):
+        raise ValueError("blind-differences takes the two marks files without a name: --marks FILE --marks FILE")
+    check_private(Path(answers_file).parent)     # it doesn't say whether its questions are locked ones
+    two_readings(*marks_files)
     answers = json.loads(Path(answers_file).read_text())
     differ = differences(*(load_marks(path, (a["id"] for a in answers)) for path in marks_files))
     path = Path(answers_file).with_name("answers_to_settle.json")

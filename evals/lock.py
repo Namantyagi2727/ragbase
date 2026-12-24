@@ -2,8 +2,8 @@
 evals/lock.py — The rules for running a set's locked questions.
 
 The locked questions run once per model, after everything else is final. Their
-file is private until then. The set's manifest says which approaches run and how
-often. Every model runs with the settings and versions of the first one.
+file is private until then. The set's manifest says which approaches run, how
+often, and with which settings. Every model also uses the versions of the first one.
 RUNS_FILE is a local record, ignored by git, of which models have started or
 finished a locked run.
 """
@@ -11,6 +11,7 @@ finished a locked run.
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import subprocess
 from contextlib import ExitStack, contextmanager
@@ -19,7 +20,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from evals.dataset import EVALS, Case, LockedQuestionsError, corpus_manifest, question_set
+from evals.blind import check_private
+from evals.dataset import EVALS, Case, LockedQuestionsError, corpus_manifest, parse_locked, question_set
 
 RUNS_FILE = EVALS / "results" / "locked_runs.json"
 
@@ -64,9 +66,23 @@ def new_start(env: dict, resume_reason: Optional[str] = None) -> dict:
             "ollama_version": env["ollama_version"], "resume_reason": resume_reason}
 
 
-def _settings(cfg) -> dict:
-    """What has to be the same for every model."""
-    return {k: v for k, v in json.loads(json.dumps(asdict(cfg))).items() if k not in ("out_dir", "generator_model")}
+# What describes one run, not how its answers are made. The manifest has "modes" and "repeats" of their own.
+_NOT_SETTINGS = {"out_dir", "generator_model", "modes", "repeats", "case_ids", "tags", "label", "part", "question_set",
+                 "original_ref"}
+
+
+def locked_settings(cfg) -> dict:
+    """Every setting that can change an answer. They have to be the same for every model."""
+    return {k: v for k, v in json.loads(json.dumps(asdict(cfg))).items() if k not in _NOT_SETTINGS}
+
+
+def locked_block(cfg, locked_file: str | Path, models: int) -> tuple[dict, list[Case]]:
+    """The manifest's block for locked questions that run with cfg, and the questions."""
+    if not Path(locked_file).is_file():
+        raise LockedQuestionsError(f"There is no locked question file at {locked_file}.")
+    data = Path(locked_file).read_bytes()
+    return {"sha256": hashlib.sha256(data).hexdigest(), "repeats": cfg.repeats, "modes": cfg.modes, "models": models,
+            "settings": locked_settings(cfg)}, parse_locked(data)
 
 
 def _find(runs: list[dict], set_name: str, model: dict) -> Optional[dict]:
@@ -99,6 +115,19 @@ def check(cfg, locked_file: str | Path | None, env: dict, resume_reason: Optiona
             refuse(f"The set's manifest doesn't say which {name} its locked questions need.")
         if getattr(cfg, name) != required[name]:
             refuse(f"The set's manifest asks for {name} {required[name]}, not {getattr(cfg, name)}.")
+    if "settings" not in required:
+        refuse("The set's manifest doesn't say which settings its locked questions need. "
+               "`python -m evals locked-block` prints the whole block.")
+    wanted, used = required["settings"], locked_settings(cfg)
+    differ = [name for name in sorted({*wanted, *used})
+              if name not in wanted or name not in used or wanted[name] != used[name]]
+    if differ:
+        refuse("These settings aren't what the set's manifest asks for: " + ", ".join(
+            f"{name} (manifest: {wanted.get(name, 'missing')}, this run: {used.get(name, 'missing')})" for name in differ))
+    try:
+        check_private(Path(cfg.out_dir))
+    except ValueError as e:
+        refuse(f"{e}")
     unapproved = sum(c.review_status != "approved" for c in cases)
     if unapproved:
         refuse(f"{unapproved} of the {len(cases)} locked questions have labels that aren't approved.")
@@ -127,7 +156,7 @@ def check(cfg, locked_file: str | Path | None, env: dict, resume_reason: Optiona
     first = earlier or next((x for x in runs if x["set"] == cfg.question_set), None)
     if first:
         then = {**first["settings"], **first["starts"][0], "locked_sha256": first["locked_sha256"]}
-        now = {**_settings(cfg), **new_start(env), "locked_sha256": questions.locked_sha256()}
+        now = {**locked_settings(cfg), **new_start(env), "locked_sha256": questions.locked_sha256()}
         ignore = {"at", "resume_reason"} | (set() if earlier else {"digest"})
         changed = [name for name in now if name not in ignore and now[name] != then.get(name)]
         if changed:
@@ -142,7 +171,7 @@ def record_start(cfg, env: dict, resume_reason: Optional[str] = None) -> dict:
     if entry is None:
         entry = {"set": cfg.question_set, "model": model["name"], "digest": model["digest"],
                  "locked_sha256": question_set(cfg.question_set).locked_sha256(),
-                 "out_dir": str(Path(cfg.out_dir).resolve()), "settings": _settings(cfg), "starts": [],
+                 "out_dir": str(Path(cfg.out_dir).resolve()), "settings": locked_settings(cfg), "starts": [],
                  "completed": None}
         runs.append(entry)
     entry["starts"].append(new_start(env, resume_reason if entry["starts"] else None))

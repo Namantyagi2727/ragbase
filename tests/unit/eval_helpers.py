@@ -28,12 +28,13 @@ DEV = [case(f"D{i}", f"When does the Alpha depot open, version {i}?") for i in r
 LOCKED = [case(f"L{i}", f"{SECRET} Part {i}") for i in range(1, 4)]
 
 
-def write_locked(root, path, cases, repeats=1, modes=("standard", "agentic", "everything")):
+def write_locked(root, path, cases, repeats=1, modes=("standard", "agentic", "everything"), **settings):
     """Write a locked question file, and what the set's manifest says about it."""
     path.write_text("".join(json.dumps(c) + "\n" for c in cases))
     manifest = root / "corpus" / "MANIFEST.json"
     data = json.loads(manifest.read_text())
-    data["locked"] = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "repeats": repeats, "modes": list(modes)}
+    data["locked"] = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "repeats": repeats, "modes": list(modes),
+                      "models": 3, "settings": lock.locked_settings(config_for(root)) | settings}
     manifest.write_text(json.dumps(data))
 
 

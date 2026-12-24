@@ -13,6 +13,7 @@ from pathlib import Path
 
 from citations import _NON_EVIDENCE_RE, is_abstention
 from evals import metrics as m
+from evals.blind import check_output
 from evals.dataset import Case, question_set
 from evals.verifier_eval import summarize_unique
 
@@ -71,6 +72,8 @@ def load_rows(run_dir: Path, labels: str = "1.0", include_proposed: bool = False
             rec = json.loads(line)
             if not keep(rec):
                 continue
+            if meta["config"].get("fair") and "calls" in rec:
+                rec["llm_calls"] = len(rec["calls"])     # an approach's own count can leave out failed calls
             case = cases[rec["case_id"]]
             if rec["mode"] == "original":
                 rec["abstained"] = is_abstention(rec.get("answer") or "")
@@ -127,6 +130,7 @@ def build(run_dir: Path, out_dir: Path | None = None, labels: str = "1.0", inclu
     """Score run_dir and write the report to out_dir (default: run_dir itself)."""
     meta, rows = load_rows(run_dir, labels, include_proposed, original_from, scoring, locked_file)
     out_dir = Path(out_dir) if out_dir else run_dir
+    check_output(meta, out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     modes = [mo for mo in MODES if any(r["mode"] == mo for r in rows)]
     unfit = [r for r in rows if r.get("status") == "does_not_fit"]
@@ -176,6 +180,7 @@ def team_info(rows: list[dict]) -> dict:
     return {
         "statuses": dict(Counter(r.get("status") for r in rows)),
         "checker_verdicts": dict(Counter(r["checker_verdict"] for r in rows if r.get("checker_verdict"))),
+        "sent_back_by": dict(Counter(r["sent_back_by"] for r in rows if r.get("sent_back_by"))),
         "researchers": dict(sorted(Counter(r["researchers"] for r in rows if "researchers" in r).items())),
         "passages_read": m._mean(r.get("passages_read") for r in rows),
         "failures": dict(sorted(Counter(f["agent"] for f in failures).items())),
@@ -193,7 +198,8 @@ def _write(run_dir: Path, out: dict, rows: list[dict], modes: list[str], categor
     measured = ["position", "search_s", "model_s", "calls", "reread", "prompt_may_be_cut", "thinking_found",
                 "over_app_time_limit", "estimated_tokens", "window", "answer_room",
                 "score_reason", "scored_text", "answer_line_missing", "answer_line_too_long", "score_unclear",
-                "plan", "agents", "failures", "researchers", "passages_read", "passage_reads", "sent_back", "checker_verdict"]
+                "plan", "agents", "failures", "researchers", "passages_read", "passage_reads", "sent_back", "sent_back_by",
+                "checker_verdict", "checker_reply", "program_error", "server_failed", "failed_attempts"]
     measures = [(k, label) for k, label in MEASURES
                 if any(out["summary"][mo].get(k) is not None for mo in modes)]
     with open(run_dir / "scored_rows.jsonl", "w") as f:
@@ -286,7 +292,8 @@ def _write(run_dir: Path, out: dict, rows: list[dict], modes: list[str], categor
     if "team" in out:
         t = out["team"]
         md += ["", "## Team", "",
-               f"Statuses: {t['statuses']} · the checker: {t['checker_verdicts']} · researchers per answer: {t['researchers']} · "
+               f"Statuses: {t['statuses']} · the checker: {t['checker_verdicts']} · sent back by: "
+               f"{t['sent_back_by'] or 'nobody'} · researchers per answer: {t['researchers']} · "
                f"passages read by all agents together (average): {_fmt(t['passages_read'])} · failures recorded per agent: "
                f"{t['failures'] or 'none'}", "",
                "The researchers run one after another, so the latency above is the whole waiting time."]

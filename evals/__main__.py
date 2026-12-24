@@ -12,16 +12,15 @@ Another question set (evals/sets/<name>/) runs under fair conditions, with limit
 
     python -m evals run --set large --modes standard,agentic,team,everything --repeats 3 --model NAME \\
         --passages 12 --num-ctx 12288 --answer-tokens 1024 --timeout 600 --out evals/results/large-dev
-    python -m evals run --set large --part locked --locked-file PATH --label official ... --out DIR
 
-The second form is the final run: evals/lock.py has its rules. If it is interrupted, repeat it with
---resume-reason. Reports on it also need --locked-file. The fair test's own report takes one finished
-run per model, and optionally the marks of people or models who read the answers blind (evals/blind.py):
+The final run has its own rules (evals/lock.py), and its reports need --locked-file. In order, with
+the whole commands in the help of each (python -m evals COMMAND --help):
 
-    python -m evals blind-export --run NAME=DIR --run NAME=DIR ... --out DIR --key-dir OTHER_DIR
-    python -m evals blind-differences --answers DIR/answers_to_mark.json --marks FILE --marks FILE
-    python -m evals fair-report --run NAME=DIR --run NAME=DIR ... --out DIR [--key FILE --marks NAME=FILE ...
-        [--settled FILE]]
+    locked-block        the block for the set's manifest, before anything runs
+    run                 once per model
+    blind-export        the answers for two readers, and the key (evals/blind.py)
+    blind-differences   the answers that the two readers marked differently, for a person
+    fair-report         the result, over one finished run per model
 
 Official runs (--label official) are refused unless every selected case has
 review_status "approved".
@@ -36,11 +35,29 @@ import sys
 from pathlib import Path
 
 import config
-from evals.dataset import LABEL_VERSIONS, LockedQuestionsError
+from evals.blind import PrivateFolderError
+from evals.dataset import LABEL_VERSIONS, LockedQuestionsError, question_set
 from evals.metrics import SCORING_VERSIONS
 from llm import LLMError
 
 
+MODES_HELP = "standard,agentic,team,everything,no_documents"
+LOCKED_RUN_HELP = f"""The final run on locked questions, once for each model:
+
+    python -m evals run --set nist --part locked --locked-file PATH --label official \\
+        --modes {MODES_HELP} --repeats 1 \\
+        --model NAME --out evals/results/locked-NAME
+
+The approaches, the repeats and every setting have to match "locked" in the set's MANIFEST.json (see
+locked-block). If the run stops, use the same command again with --resume-reason "what happened".
+The folder has to be one that git ignores."""
+MARKS_HELP = """A marks file is one JSON object, with one mark for every answer in answers_to_mark.json:
+
+    {"A001-5f0c2b7e": {"mark": "right", "why": "Both limits are given."},
+     "A002-91d3aa04": {"mark": "wrong", "why": "The limit is 8, not 15."}}
+
+The marks are "right", "mixed" (partly right) and "wrong". "why" may be left out, but two files that say
+exactly the same are refused as one reading passed twice."""
 SCORING_HELP = "scoring version (default: 1.2 for the small set, 2.0 for any other)"
 
 
@@ -51,15 +68,16 @@ def _csv(value: str) -> list[str]:
 def _pairs(specs: list[str]) -> list[tuple[str, str]]:
     """NAME=PATH arguments. A path may contain "="."""
     if any("=" not in spec for spec in specs):
-        raise ValueError("expected NAME=PATH")
+        raise ValueError(f"expected NAME=PATH, not {next(spec for spec in specs if '=' not in spec)}")
     return [tuple(spec.split("=", 1)) for spec in specs]
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m evals")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    plain = argparse.RawDescriptionHelpFormatter
 
-    run = sub.add_parser("run", help="run benchmark cases")
+    run = sub.add_parser("run", help="run benchmark cases", epilog=LOCKED_RUN_HELP, formatter_class=plain)
     run.add_argument("--out", required=True)
     run.add_argument("--modes", default="standard,agentic", help="any of original,standard,agentic,team,everything,no_documents")
     run.add_argument("--repeats", type=int, default=3)
@@ -135,8 +153,27 @@ def main(argv: list[str] | None = None) -> int:
 
     cmp_.add_argument("--locked-file", default=None, help="the locked questions, to compare locked runs")
 
-    fair = sub.add_parser("fair-report", help="the agent against a single search, over one run per model")
-    exp = sub.add_parser("blind-export", help="answers for a reader who can't tell who wrote them, and the key")
+    block = sub.add_parser("locked-block", help="the manifest's block for a set's locked questions", formatter_class=plain,
+                           epilog="Prints the block and changes nothing. Put it into the set's MANIFEST.json, next to \"files\", and "
+                                  "commit it.\nRun this again whenever the file with the locked questions changes, also when labels are "
+                                  "approved.\nEvery setting is the default of a fair run. Only what is given here differs, for "
+                                  "example\n--num-ctx for a set that needs a larger window.")
+    block.add_argument("--set", required=True)
+    block.add_argument("--locked-file", required=True, help="the private file with the locked questions")
+    block.add_argument("--modes", default=MODES_HELP, help=f"the approaches, in order (default: {MODES_HELP})")
+    block.add_argument("--num-ctx", type=int, default=None, help="another context window than a fair run's default")
+    block.add_argument("--models", type=int, default=3, help="how many models will run (default: 3)")
+
+    fair = sub.add_parser("fair-report", help="the agent against a single search, over one run per model", formatter_class=plain,
+                          epilog="    python -m evals fair-report --run NAME=DIR --run NAME=DIR --run NAME=DIR --locked-file PATH \\\n"
+                                 "        --out DIR --key KEY_DIR/key.json --marks NAME=FILE --marks NAME=FILE [--settled FILE]\n\n"
+                                 "--run and --marks take NAME=..., --key and --settled don't. The NAMEs of the runs have to be those "
+                                 "from\nblind-export.\n\n" + MARKS_HELP)
+    exp = sub.add_parser("blind-export", help="answers for a reader who can't tell who wrote them, and the key",
+                         formatter_class=plain,
+                         epilog="    python -m evals blind-export --run NAME=DIR --run NAME=DIR --run NAME=DIR --locked-file PATH \\\n"
+                                "        --out DIR --key-dir OTHER_DIR\n\nGive the readers answers_to_mark.json and nothing else. "
+                                + MARKS_HELP)
     for cmd in (fair, exp):
         cmd.add_argument("--run", action="append", required=True, help="name=run_dir, one per model; repeatable")
         cmd.add_argument("--out", required=True)
@@ -148,7 +185,11 @@ def main(argv: list[str] | None = None) -> int:
     exp.add_argument("--key-dir", required=True, help="folder for the key, which the reader must not see")
     exp.add_argument("--modes", default="", help="whose answers to read (default: every approach, which the report needs)")
 
-    dif = sub.add_parser("blind-differences", help="the answers that two readers marked differently, for a person")
+    dif = sub.add_parser("blind-differences", help="the answers that two readers marked differently, for a person",
+                         formatter_class=plain,
+                         epilog="    python -m evals blind-differences --answers DIR/answers_to_mark.json --marks FILE --marks FILE\n\n"
+                                "The marks files come without a name here. The answers go to answers_to_settle.json in the same "
+                                "folder. A person\nmarks them in a file of the same form, for fair-report --settled.\n\n" + MARKS_HELP)
     dif.add_argument("--answers", required=True, help="answers_to_mark.json from blind-export")
     dif.add_argument("--marks", action="append", required=True, help="a marks file; give two")
 
@@ -164,6 +205,9 @@ def main(argv: list[str] | None = None) -> int:
     except LockedQuestionsError as e:
         print(f"Refusing the locked questions: {e}", file=sys.stderr)
         return 2
+    except PrivateFolderError as e:
+        print(f"Stopped: {e}", file=sys.stderr)
+        return 3
 
 
 def _dispatch(args: argparse.Namespace) -> int:
@@ -198,7 +242,7 @@ def _dispatch(args: argparse.Namespace) -> int:
                 print(f"Cannot start the run: {problem}", file=sys.stderr)
                 return 3
             runner.run(cfg, locked_file=args.locked_file, resume_reason=args.resume_reason)
-        except (LLMError, PromptTooLongError, RerankingError, ValueError) as e:
+        except (LLMError, PromptTooLongError, RerankingError, runner.RunStopped, ValueError) as e:
             print(f"The run stopped: {e}", file=sys.stderr)
             return 3
         from evals import report
@@ -206,6 +250,25 @@ def _dispatch(args: argparse.Namespace) -> int:
         report.build(Path(args.out), labels=args.labels, scoring=args.scoring,
                      locked_file=args.locked_file)
         print(f"Report: {Path(args.out) / 'report.md'}")
+        return 0
+
+    if args.cmd == "locked-block":
+        from evals import lock, runner
+
+        try:
+            cfg = runner.EvalConfig(out_dir="", question_set=args.set, modes=_csv(args.modes), repeats=1, num_ctx=args.num_ctx,
+                                    fair=True)
+            if (problem := runner.config_problem(cfg)):
+                raise ValueError(problem)
+            block, cases = lock.locked_block(cfg, args.locked_file, args.models)
+            corpus_dir = question_set(args.set).corpus_dir
+        except ValueError as e:
+            print(f"No block: {e}", file=sys.stderr)
+            return 3
+        print(json.dumps({"locked": block}, indent=2))
+        waiting = sum(c.review_status != "approved" for c in cases)
+        print(f"{len(cases)} questions, {waiting} of them with labels that aren't approved yet. This goes into "
+              f"{corpus_dir / 'MANIFEST.json'}", file=sys.stderr)
         return 0
 
     if args.cmd == "report":
@@ -250,8 +313,8 @@ def _dispatch(args: argparse.Namespace) -> int:
                 out = fair_report.build(_pairs(args.run), out_dir, args.labels, args.locked_file, args.key,
                                         _pairs(args.marks), args.settled)
                 print(f"Conclusion: {out['conclusion']}\nReport: {out_dir / 'fair_report.md'}")
-        except ValueError as e:
-            print(f"No report: {e}", file=sys.stderr)
+        except (ValueError, OSError) as e:
+            print(f"Stopped: {e}", file=sys.stderr)
             return 3
         return 0
 

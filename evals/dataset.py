@@ -251,7 +251,8 @@ class QuestionSet:
     The questions in the repository are the "dev" part. A set may also have a
     "locked" part: its file stays private until the final run. The manifest holds
     its checksum and how it must be run (see evals/lock.py), as
-    {"locked": {"sha256": "...", "repeats": 1, "modes": ["standard", ...]}}.
+    {"locked": {"sha256": "...", "repeats": 1, "modes": [...], "models": 3, "settings": {...}}}.
+    `python -m evals locked-block` prints it.
     """
 
     name: str
@@ -263,6 +264,8 @@ class QuestionSet:
               locked_file: str | Path | None = None) -> list[Case]:
         if self.name == "small" and part == "dev":
             return load_cases(labels=labels, include_proposed=include_proposed)
+        if part == "dev" and not self.cases_file.exists():
+            raise ValueError(f"The {self.name} set has no development questions: there is no {self.cases_file.name}.")
         cases = _load(self.cases_file, Case) if part == "dev" else self._locked_cases(locked_file)
         # Both parts share one revisions file, so skip revisions that belong to the other part.
         ids = {c.id for c in cases}
@@ -289,14 +292,17 @@ class QuestionSet:
         if hashlib.sha256(data).hexdigest() != expected:
             raise LockedQuestionsError("The locked question file doesn't match the checksum in the set's manifest. "
                                        "It was changed after it was locked, or it's the wrong file.")
-        try:
-            cases = _parse(data.decode(), Case)
-        except (ValidationError, UnicodeDecodeError):   # the details would quote the questions
-            raise LockedQuestionsError("The locked question file matches its checksum but isn't a valid "
-                                       "cases file.") from None
-        if len({c.id for c in cases}) < len(cases):
-            raise LockedQuestionsError("Some of the locked questions have the same ID.")
-        return cases
+        return parse_locked(data)
+
+
+def parse_locked(data: bytes) -> list[Case]:
+    try:
+        cases = _parse(data.decode(), Case)
+    except (ValidationError, UnicodeDecodeError):       # the details would quote the questions
+        raise LockedQuestionsError("The locked question file isn't a valid cases file.") from None
+    if len({c.id for c in cases}) < len(cases):
+        raise LockedQuestionsError("Some of the locked questions have the same ID.")
+    return cases
 
 
 def question_set(name: str = "small") -> QuestionSet:

@@ -14,14 +14,17 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from itertools import combinations
 from pathlib import Path
 from typing import Iterable, Optional
 
 import numpy as np
 
-from evals import blind
+from evals import blind, lock
 from evals import metrics as m
-from evals.report import load_rows, run_cases
+from evals.dataset import LockedQuestionsError, corpus_manifest, question_set
+from evals.meter import MAX_FAILED_IN_A_ROW, failure_kind
+from evals.report import _fixed_retrieval, load_rows, run_cases
 
 AGENT, SEARCH, TEAM, BARE = "agentic", "standard", "team", "no_documents"
 NAMES = {SEARCH: "Single search", AGENT: "Agent", TEAM: "Team", "everything": "Paste everything", BARE: "No documents"}
@@ -32,6 +35,8 @@ TEAM_LEVEL = LEVEL / 2      # for each of the two extra comparisons
 EXTRAS = {"team_vs_search": (TEAM, SEARCH), "team_vs_agent": (TEAM, AGENT)}
 WORTH = 0.10                # a gain of 10 points
 SCORER = "scoring 2.0"
+FAILURES = {"timeout": "Timeout", "broken reply": "Broken reply", "prompt too long": "Prompt too long",
+            "server": "The server failed", "our own fault": "A fault in this program", "other": "Other"}
 NOT_SHOWN = "not shown"
 DEPENDS = "depends on the scoring"
 WAITING = "waiting for the two readings"
@@ -55,11 +60,13 @@ RULES = [
     f"one. If the scorings don't agree on one of them, that part \"{DEPENDS}\".",
     f"Nothing is concluded from {SCORER} alone. Until two readers have marked every answer, the result is "
     f"\"{WAITING}\". After that, a difference is only called clear if {SCORER} and both readings show it.",
-    "An answer that takes longer than the time limit counts as wrong and isn't asked again. An agent that runs out of "
-    "time while improving an answer also counts as wrong, although it had a first version.",
+    "An answer that takes longer than the time limit counts as wrong and isn't asked again, if the server answers a short "
+    "test prompt right after it. If it doesn't, the run stops and nothing is saved. An agent that runs out of time while "
+    "improving an answer also counts as wrong, although it had a first version.",
     "A prompt too long for the window counts as a wrong answer. A lost connection or an error from the model server "
-    "stops the run, and the answer is asked again. It only counts as wrong if the same answer fails the same way again "
-    "while the server works.",
+    "stops the run, and the answer is asked again. It only counts as wrong if the same answer fails with the same message "
+    "again while the server answers a neutral prompt of the same length. A fault in the evaluation program is treated in "
+    f"the same way and shown separately. {MAX_FAILED_IN_A_ROW} such answers in a row stop the run.",
 ]
 TEAM_RULE = (
     "**The team** has two planned extra comparisons: with a single search, and with the agent. They don't change the main "
@@ -186,7 +193,20 @@ def load(runs: list[tuple[str, Path]], labels: str, locked_file: Optional[str]) 
     digests = [d for x in metas.values() if (d := x["environment"]["model"]["digest"])]
     if len(set(digests)) < len(digests):
         raise ValueError("two of the runs used the same model")
+    found = {name: _fixed_retrieval(Path(run_dir)) for name, run_dir in runs}
+    for name in others:
+        if (other := [q for q in found[first] if found[name].get(q) != found[first][q]]):
+            raise ValueError(f"search found other passages in {name} than in {first}, for {len(other)} question(s): "
+                             f"{', '.join(other[:5])}")
     return metas, rows
+
+
+def _scoring_commit() -> Optional[str]:
+    try:
+        return lock._git("rev-parse", "--short", "HEAD") + (
+            "+uncommitted" if lock._git("status", "--porcelain", "--untracked-files=no") else "")
+    except LockedQuestionsError:                 # git can't say
+        return None
 
 
 def _mean(values: Iterable) -> Optional[float]:
@@ -202,6 +222,8 @@ def _teamwork(answers: list[dict]) -> dict:
         "passages_read": _mean(r.get("passages_read") for r in answers),
         "passage_reads": _mean(r.get("passage_reads") for r in answers),
         "sent_back": sum(bool(r.get("sent_back")) for r in answers),
+        "sent_back_by_checker": sum(r.get("sent_back_by") in ("checker", "both") for r in answers),
+        "sent_back_by_code": sum(r.get("sent_back_by") in ("code", "both") for r in answers),
         "answers_with_failures": sum(bool(r.get("failures")) for r in answers),
         "failures": dict(sorted(Counter(f["agent"] for f in failures).items())),
         "what_failed": dict(sorted(Counter(f"{f['agent']}: {f['what'].split(':')[0]}" for f in failures).items())),
@@ -226,6 +248,7 @@ def _costs(rows: list[dict]) -> dict:
         "simple_route": sum(r.get("route") == "simple" for r in answers) if any("route" in r for r in answers) else None,
         "errors": sum(bool(r.get("error")) for r in answers),
         "prompt_too_long": sum(str(r.get("error")).startswith("PromptTooLongError") for r in answers),
+        "failed": dict(Counter(kind for r in answers if (kind := failure_kind(r)))),
         "asked_again": sum(bool(r.get("failed_attempts")) for r in answers),
         "prompt_may_be_cut": sum(bool(r["prompt_may_be_cut"]) for r in answers),
         "thinking_found": sum(bool(r["thinking_found"]) for r in answers),
@@ -260,6 +283,8 @@ def _readings(rows: dict[str, list[dict]], key_file: Optional[str], marks_files:
         if reader in readings or reader == "settled":
             raise ValueError(f"two marks files are called {reader}")
         readings[reader] = blind.load_marks(path, key["answers"])
+    for (one, first), (two, second) in combinations(marks_files, 2):
+        blind.two_readings(first, second, f"{one} and {two}")
     counts = {"answers": len(key["answers"]), "differ": None, "settled": 0}
     if len(readings) == 2:
         differ = blind.differences(*readings.values())
@@ -277,6 +302,8 @@ def build(runs: list[tuple[str, Path]], out_dir: Path, labels: str = "1.0", lock
           key_file: Optional[str] = None, marks_files: Iterable[tuple[str, str]] = (),
           settled_file: Optional[str] = None) -> dict:
     metas, rows = load(runs, labels, locked_file)
+    for meta in metas.values():
+        blind.check_output(meta, out_dir)
     names = list(metas)
     cfg, questions = metas[names[0]]["config"], metas[names[0]]["cases"]
     category = {r["case_id"]: r["category"] for r in rows[names[0]]}
@@ -316,7 +343,9 @@ def build(runs: list[tuple[str, Path]], out_dir: Path, labels: str = "1.0", lock
         return {"conclusion": average, "model_conclusions": dict(zip(names, models, strict=True))}
 
     out = {
-        "questions": {"set": cfg["question_set"], "part": cfg["part"], "count": len(questions), "repeats": cfg["repeats"]},
+        "questions": {"set": cfg["question_set"], "part": cfg["part"], "count": len(questions), "repeats": cfg["repeats"],
+                      "models_expected": corpus_manifest(question_set(cfg["question_set"]).corpus_dir).get("locked", {}).get("models")},
+        "scored_with": {"labels": labels, "scoring": "2.0", "commit": _scoring_commit()},
         **overall(lambda r: r),
         **({"extras": {extra: overall(lambda r, x=extra: r["extras"][x]) for extra in extras}} if extras else {}),
         "models": {name: {**metas[name]["environment"]["model"], "commit": metas[name]["environment"]["git_commit"],
@@ -338,9 +367,7 @@ def export_blind(runs: list[tuple[str, Path]], out_dir: Path, key_dir: Path, mod
     """modes: whose answers to read. The default is every approach, and the report accepts nothing less."""
     metas, rows = load(runs, labels, locked_file)
     first = next(iter(metas.values()))
-    if first["config"]["part"] == "locked":
-        for folder in (out_dir, key_dir):
-            blind.check_private(folder)
+    blind.check_output(first, out_dir, key_dir)
     return blind.export(rows, run_cases(first, labels, locked_file=locked_file), modes or _to_read(rows), out_dir,
                         key_dir)
 
@@ -390,13 +417,14 @@ def _team_section(out: dict, names: list[str]) -> list[str]:
           "The researchers ran one after another, so the waiting time below is the whole time for one answer. Running them at "
           "the same time wasn't measured. The final answer is written from at most "
           f"{out['settings']['max_evidence']} passages, like everyone else's. The passages read are those that all its agents "
-          "read together, each counted once. Failures are counted per agent, and the team can go on after some of them. "
+          "read together, each counted once. An answer can be sent back by the checker, by code that looks for wrong citations and numbers, "
+          "or by both. Failures are counted per agent, and the team can go on after some of them. "
           "Calls, searches and passages are averages per answer."]
     work = [(name, out["costs"][name][TEAM], out["costs"][name][TEAM]["team"]) for name in names]
-    md += _table(["Model", "Median wait (s)", "Model calls", "Searches", "Passages read", "Sent back by the checker",
+    md += _table(["Model", "Median wait (s)", "Model calls", "Searches", "Passages read", "Sent back by the checker", "Sent back by code",
                   "Recorded failures"], [
         [name, _num(c["median_s"]), _num(c["model_calls"]), _num(w["searches"]), _num(w["passages_read"]),
-         f"{w['sent_back']}/{c['answers']}", ", ".join(f"{agent} ({n})" for agent, n in w["failures"].items()) or "none"]
+         f"{w['sent_back_by_checker']}/{c['answers']}", f"{w['sent_back_by_code']}/{c['answers']}", ", ".join(f"{agent} ({n})" for agent, n in w["failures"].items()) or "none"]
         for name, c, w in work])
     return md + [f"- {name}, {what}: {n}" for name, _, w in work for what, n in w["what_failed"].items()]
 
@@ -410,6 +438,14 @@ def _markdown(out: dict) -> str:
           f"{_points(first['difference'])} points compared with a single search ({first['range']} range "
           f"{_points(first['low'])} to {_points(first['high'])}, by {SCORER}).", "",
           f"{q['count']} questions, {q['repeats']} time(s) each. Question set `{q['set']}`, {q['part']} part."]
+    if (expected := q["models_expected"]) and len(names) < expected:
+        md += ["", f"> **Only {len(names)} of the {expected} models** that this set expects are here, so this isn't the planned average."]
+    elif expected:
+        md += ["", f"{len(names)} of the {expected} models that this set expects are here."]
+    faults = sum(c["failed"].get("our own fault", 0) for by_mode in out["costs"].values() for c in by_mode.values())
+    if faults:
+        md += ["", f"> **{faults} answer{'s' if faults > 1 else ''} failed because of a fault in this program, not because of a "
+               "model**, and count as wrong."]
     if "extras" in out:
         for extra, found in out["extras"].items():
             r = out["scorings"][SCORER]["extras"][extra]["average"]
@@ -429,14 +465,14 @@ def _markdown(out: dict) -> str:
 
     md += ["## What each approach cost", "",
            "Times are for one answer. Calls and tokens are averages per answer. An answer that failed counts as wrong. "
-           "Errors include prompts that were too long to send."]
+           "Why answers failed is further down."]
     limit = next(iter(out["models"].values()))["app_time_limit_s"]
     compared = [(name, mode, c) for name in names for mode, c in out["costs"][name].items() if mode != BARE]
     md += _table(["Model", "Approach", "Right", "Median (s)", "95th percentile (s)", "Model calls", "Prompt tokens",
-                  "Answer tokens", f"Over {limit:g} s", "Errors", "Prompt too long", "Doesn't fit"], [
+                  "Answer tokens", f"Over {limit:g} s", "Errors", "Doesn't fit"], [
         [name, NAMES[mode], f"{c['right']}/{c['answers']}" if c["answers"] else "—", _num(c["median_s"]), _num(c["p95_s"]),
          _num(c["model_calls"]), _num(c["prompt_tokens"], 0), _num(c["answer_tokens"], 0), c["over_time_limit"],
-         c["errors"], c["prompt_too_long"], c["does_not_fit"]["answers"] if c["does_not_fit"] else 0] for name, mode, c in compared])
+         c["errors"], c["does_not_fit"]["answers"] if c["does_not_fit"] else 0] for name, mode, c in compared])
     for name, mode, c in compared:
         if (d := c["does_not_fit"]):
             md.append(f"- **{name}, {NAMES[mode].lower()}, doesn't fit** ({d['answers']} times): about "
@@ -484,8 +520,14 @@ def _markdown(out: dict) -> str:
          len(c["to_check_by_hand"]), c["line_missing"], c["line_too_long"], c["prompt_may_be_cut"], c["thinking_found"]]
         for name, mode, c in every])
 
+    md += ["Why answers failed. A broken reply is empty, or not in the form that an agent needs. A failure of "
+           "the server or a fault in this program isn't the model's doing.", *_table(["Model", "Approach", *(FAILURES[kind] for kind in FAILURES)], [
+               [name, NAMES[mode], *(c["failed"].get(kind, 0) for kind in FAILURES)]
+               for name, mode, c in every])]
+
     md += ["## How the conclusions are reached", "", *(f"- {rule}" for rule in (*RULES, *([TEAM_RULE] if "extras" in out else []))),
-           "", "## The runs", ""]
+           "", "## The runs", "",
+           f"- Scored with {SCORER}, label version {out['scored_with']['labels']}, at commit `{out['scored_with']['commit']}`"]
     md += [f"- {name}: `{x['name']}`, digest `{x['digest']}`, commit `{x['commit']}`" for name, x in out["models"].items()]
     s = out["settings"]
     md += [f"- Every approach: window {s['num_ctx']:,}, replies up to {s['answer_tokens']:,} tokens, time limit "

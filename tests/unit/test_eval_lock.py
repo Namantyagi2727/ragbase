@@ -2,6 +2,8 @@
 
 import json
 import logging
+import subprocess
+from pathlib import Path
 
 import httpx
 import pytest
@@ -112,6 +114,83 @@ def test_the_manifest_can_ask_for_the_team(locked_file, tmp_path):
     cfg = _config(tmp_path, modes=modes)
     h.run(cfg, locked_file=locked_file)
     assert {r["mode"] for r in h.records(cfg)} == set(modes)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("max_revisions", 0), ("temperature", 0.9), ("base_seed", 7), ("think", True), ("sampling", {"top_k": 1}),
+    ("call_timeout_s", 60.0), ("agent_timeout_s", 60.0), ("reranking", True), ("title_lines", False), ("search_device", "mps"),
+    ("num_ctx", 16384), ("answer_tokens", 800), ("chunk_size", 800), ("candidate_pool", 20), ("top_k", 10)])
+def test_the_first_model_is_already_held_to_the_manifests_settings(locked_file, tmp_path, field, value):
+    limits = {"max_evidence": value} if field == "top_k" else {}
+    message = _refusal(tmp_path, locked_file, **{field: value}, **limits)
+    assert field in message and "manifest" in message and not lock.RUNS_FILE.exists()
+
+
+def test_refused_when_the_manifest_leaves_out_a_setting(locked_file, tmp_path):
+    manifest = tmp_path / "sets/large/corpus/MANIFEST.json"
+    whole = json.loads(manifest.read_text())
+    assert {"max_revisions", "temperature", "base_seed", "think", "sampling", "reranking", "title_lines", "search_device",
+            "embed_model", "rerank_model"} <= set(whole["locked"]["settings"])
+    assert whole["locked"]["settings"]["temperature"] is not None                     # never "the app's own"
+    for change in ({"think"}, set(whole["locked"]["settings"])):
+        data = json.loads(json.dumps(whole))
+        for name in change:
+            del data["locked"]["settings"][name]
+        manifest.write_text(json.dumps(data))
+        assert "think" in _refusal(tmp_path, locked_file)
+    del data["locked"]["settings"]
+    manifest.write_text(json.dumps(data))
+    assert "locked-block" in _refusal(tmp_path, locked_file)
+
+
+def test_the_command_prints_a_block_that_the_run_accepts(locked_file, tmp_path, capsys):
+    manifest = tmp_path / "sets/large/corpus/MANIFEST.json"
+    data = json.loads(manifest.read_text())
+    before = manifest.read_text()
+    args = ["locked-block", "--set", "large", "--locked-file", str(locked_file)]
+    assert cli([*args, "--num-ctx", "24576", "--modes", "standard,agentic"]) == 0
+    printed = capsys.readouterr()
+    assert manifest.read_text() == before and h.SECRET not in printed.out + printed.err and "3 questions" in printed.err
+    block = json.loads(printed.out)["locked"]
+    assert block["sha256"] == data["locked"]["sha256"] and block["models"] == 3 and block["repeats"] == 1
+    fair = runner.EvalConfig(out_dir="x", question_set="large")
+    assert block["settings"] == lock.locked_settings(fair) | {"num_ctx": 24576}
+    manifest.write_text(json.dumps(data | {"locked": block}))
+    model = runner.EvalConfig(out_dir=str(tmp_path / "run"), question_set="large", part="locked", label="official", repeats=1,
+                              modes=["standard", "agentic"], generator_model="tiny", num_ctx=24576)
+    assert lock.check(model, locked_file, runner.environment(model))
+    h.write_locked(tmp_path / "sets/large", locked_file, [{"question": h.SECRET}])
+    assert cli(args) == 2 and h.SECRET not in capsys.readouterr().err
+
+
+def _repository(tmp_path):
+    """tmp_path becomes a repository that ignores only "ignored/"."""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".gitignore").write_text("ignored/\nlocked_runs*\n")
+
+
+def test_locked_runs_and_everything_made_from_them_stay_where_git_ignores_them(locked_file, tmp_path, capsys):
+    _repository(tmp_path)
+    assert "git doesn't ignore" in _refusal(tmp_path, locked_file)
+    cfg = _config(tmp_path, out_dir=str(tmp_path / "ignored/run"))
+    h.run(cfg, locked_file=locked_file)
+    run, private = Path(cfg.out_dir), ["--locked-file", str(locked_file)]
+    for args in (["report", str(run)], ["compare", "--labels", "1.0", "--run", f"a={run}"], ["fair-report", "--run", f"a={run}"]):
+        assert cli([*args, "--out", str(tmp_path / "open"), *private]) == 3, args
+        assert "git doesn't ignore" in capsys.readouterr().err and not (tmp_path / "open").exists()
+        assert cli([*args, "--out", str(tmp_path / "ignored/out"), *private]) == 0, args
+    assert cli(["blind-export", "--run", f"a={run}", "--out", str(tmp_path / "ignored/b"), "--key-dir", str(tmp_path / "open"),
+                *private]) == 3
+    assert cli(["blind-export", "--run", f"a={run}", "--out", str(tmp_path / "ignored/b"), "--key-dir", str(tmp_path / "ignored/k"),
+                *private]) == 0
+    listed = subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=tmp_path, capture_output=True, text=True)
+    seen = {name for name in listed.stdout.splitlines() if h.SECRET in (tmp_path / name).read_text(errors="ignore")}
+    assert seen == {locked_file.name}                                      # git sees none of what the commands wrote
+    answers = tmp_path / "ignored/b/answers_to_mark.json"                  # a copy in the open is noticed too
+    (tmp_path / "copy").mkdir()
+    (tmp_path / "copy/answers_to_mark.json").write_text(answers.read_text())
+    assert cli(["blind-differences", "--answers", str(tmp_path / "copy/answers_to_mark.json"), "--marks", "x", "--marks", "y"]) == 3
+    assert "git doesn't ignore" in capsys.readouterr().err
 
 
 def test_refused_with_duplicate_ids(locked_file, tmp_path):

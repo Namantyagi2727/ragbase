@@ -23,10 +23,12 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import time
+import traceback
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -57,7 +59,17 @@ from answer_rules import ANSWER_LINE, SHARED_RULES, AnswerRules, without_answer_
 from citations import build_evidence
 from evals import lock
 from evals.dataset import EVALS, Case, corpus_manifest, manifest_problems, question_set
-from evals.meter import MeteredModel, PromptTooLongError, TimedRetriever, estimate_tokens, has_thinking, server_failure
+from evals.meter import (
+    MAX_FAILED_IN_A_ROW,
+    MeteredModel,
+    PromptTooLongError,
+    TimedRetriever,
+    estimate_tokens,
+    failure_kind,
+    has_thinking,
+    server_failure,
+    timed_out,
+)
 from llm import ChatModel, LLMError, LLMUnavailableError
 from llm.ollama import OllamaChatModel
 
@@ -66,6 +78,8 @@ MODES = ("original", "standard", "agentic", "team", "everything", "no_documents"
 ANSWER_ROOM = 1024          # tokens kept free for the answer when a run sets no answer limit
 MAX_PIECES = 999            # citation IDs have at most three digits (citations.CITE_RE)
 REREAD_QUESTION = "Reply with the single word OK."
+FILLER = "This sentence is only here to make the prompt longer. "
+PROBE_TIMEOUT_S = 60.0      # for the short test prompt after a timeout, with time to load the model again
 
 # Ollama's own defaults (DefaultOptions in its api/types.go, and docs.ollama.com/modelfile, both read
 # on 2026-12-23). Every fair run sends them, because some models ship their own.
@@ -81,7 +95,7 @@ class EvalConfig:
     case_ids: list[str] = field(default_factory=list)
     tags: list[str] = field(default_factory=list)
     generator_model: str = config.OLLAMA_MODEL
-    temperature: Optional[float] = None          # None = the application's own defaults
+    temperature: Optional[float] = None          # None = the application's own; a fair run records its value
     base_seed: Optional[int] = 1000              # repeat i uses base_seed + i; None = unseeded
     top_k: Optional[int] = None                  # passages the single search reads; fair: 12
     candidate_pool: Optional[int] = None         # candidates before reranking; fair: 50
@@ -118,7 +132,7 @@ class EvalConfig:
         if self.top_k is None:
             self.top_k = 12 if self.fair else config.TOP_K
         limits = (
-            {"chunk_size": 1200, "chunk_overlap": 150, "title_lines": True, "candidate_pool": 50, "reranking": True,
+            {"temperature": config.LLM_TEMPERATURE, "chunk_size": 1200, "chunk_overlap": 150, "title_lines": True, "candidate_pool": 50, "reranking": True,
              "search_device": "cpu", "max_evidence": self.top_k, "num_ctx": 12288, "answer_tokens": 1024, "call_timeout_s": 600.0,
              "agent_timeout_s": 600.0, "think": False, "sampling": dict(SAMPLING)}
             if self.fair else
@@ -377,7 +391,7 @@ def run_team_mode(case: Case, retriever, model: MeteredModel, cfg: EvalConfig) -
         "error": res.error or (res.status if res.status in ("failed", "timeout") else None),
         "trace": [f"{e['node']}: {e['summary']}" for e in res.trace], "events": res.trace,
         **{name: getattr(res, name) for name in ("plan", "agents", "failures", "researchers", "passages_read",
-                                                 "passage_reads", "sent_back", "checker_verdict")},
+                                                 "passage_reads", "sent_back", "checker_verdict", "checker_reply", "sent_back_by")},
     }
 
 
@@ -426,6 +440,10 @@ def run_no_documents(case: Case, model: ChatModel, cfg: EvalConfig) -> dict:
             "status": "answered"}
 
 
+class RunStopped(RuntimeError):
+    """The run stopped because of a fault in this program. The message never quotes a question."""
+
+
 def _first_line(cfg: EvalConfig, *parts) -> str:
     """The line that makes the prompts of one answer unlike any other's. The same run repeats the same lines."""
     if not cfg.fair:
@@ -455,6 +473,14 @@ def run_case(mode: str, case: Case, repeat: int, retriever, model: ChatModel, cf
         # It would be too long every time, so it counts as an answer that failed.
         rec = {"error": f"{type(e).__name__}: {e}", "latency_s": round(time.perf_counter() - start, 3),
                "llm_calls": len(metered.calls), "retrieval_calls": search.searches}
+    except Exception as e:
+        if not cfg.fair or search.error:
+            raise
+        # A fault of ours. _handle_failure() decides whether it is saved, and it is never the model's mistake.
+        where = " < ".join(f"{Path(f.filename).name}:{f.lineno}" for f in traceback.extract_tb(e.__traceback__)[:-5:-1])
+        rec = {"error": f"ProgramError: {type(e).__name__}", "latency_s": round(time.perf_counter() - start, 3),
+               "llm_calls": len(metered.calls), "retrieval_calls": search.searches,
+               "program_error": {"error": "ProgramError", "type": type(e).__name__, "where": where, "message": str(e)[:500]}}
     if cfg.fair and search.error:                # the agent or the team may have gone on without it
         raise search.error
     calls = metered.calls
@@ -621,32 +647,74 @@ def _answer_key(rec: dict) -> tuple:
     return rec["mode"], rec["repeat"], rec["case_id"]
 
 
-def _warm_up(cfg: EvalConfig, model: ChatModel) -> dict:
-    """Loads the model, so that the first answer doesn't pay for it, and shows that the server works."""
-    warm = MeteredModel(model, cfg.num_ctx)
-    warm.complete([{"role": "user", "content": REREAD_QUESTION}])
-    return warm.calls[0]
+def _ask_something_neutral(cfg: EvalConfig, model: ChatModel, tokens: int = 0, timeout_s: Optional[float] = None) -> dict:
+    """A prompt of about this many tokens that has nothing to do with the documents. Returns the entry of its call.
 
-
-def _handle_server_failure(rec: dict, failure: dict, earlier: list[dict], cfg: EvalConfig, model: ChatModel) -> None:
-    """Stop the run, or mark the answer as failed if its prompt is what the server can't handle.
-
-    That takes two failures of the same kind, in two starts, and a server that works in between.
+    Before the first answer, it loads the model, so that the first answer doesn't pay for that.
     """
-    def kind(call: dict) -> tuple:
-        return call["error"], call.get("http_status")
+    metered = MeteredModel(model, cfg.num_ctx)
+    prompt = REREAD_QUESTION
+    if tokens:                                   # its own first line, so that no server reuses an earlier reading
+        one = [{"role": "user", "content": FILLER}]
+        each = estimate_tokens([{"role": "user", "content": FILLER * 2}]) - estimate_tokens(one)
+        prompt = f"Test {time.time_ns()}. {FILLER * max(0, (tokens - estimate_tokens(one)) // each)}\n\n{REREAD_QUESTION}"
+    metered.complete([{"role": "user", "content": prompt}], timeout_s=timeout_s)
+    return metered.calls[0]
 
-    why = " ".join(filter(None, (failure["error"], str(failure.get("http_status") or ""), failure.get("server_said"))))
-    stop = LLMUnavailableError(f"the model server failed at {rec['case_id']} ({rec['mode']}): {why}. That answer wasn't "
-                               "saved. Run the same command again to continue. If it fails the same way again although "
-                               "the server works, it is saved as an error.")
-    if kind(failure) not in map(kind, earlier):
-        raise stop
+
+def _server_works(cfg: EvalConfig, model: ChatModel, **kwargs) -> bool:
     try:
-        _warm_up(cfg, model)
+        _ask_something_neutral(cfg, model, **kwargs)
     except LLMError:
-        raise stop from None
-    rec["error"] = rec.get("error") or f"{failure['error']}: the server failed twice at this answer ({why})"
+        return False
+    return True
+
+
+def _handle_timeout(rec: dict, cfg: EvalConfig, model: ChatModel) -> None:
+    """A timeout is a real result, unless the server has stopped answering altogether. Then stop the run."""
+    if not _server_works(cfg, model, timeout_s=PROBE_TIMEOUT_S):
+        raise LLMUnavailableError(
+            f"the model server took too long at {rec['case_id']} ({rec['mode']}), and it didn't answer a short test prompt "
+            "either. That answer wasn't saved. Check the server, then run the same command again to continue.")
+
+
+def _handle_failure(rec: dict, failure: dict, earlier: list[dict], in_a_row: int, cfg: EvalConfig, model: ChatModel) -> None:
+    """Stop the run, or mark the answer as failed if it can't be made.
+
+    That takes two failures of the same kind with the same message, in two starts, and a server that
+    answers a neutral prompt of the same length. in_a_row: how many answers just before it were saved this way.
+    """
+    ours = failure["error"] == "ProgramError"
+
+    def kind(f: dict) -> tuple:                  # numbers in a message can be addresses or ports
+        return (*(f.get(k) for k in ("error", "http_status", "type", "where")), re.sub(r"0x\w+|\d+", "#", f.get("server_said") or ""))
+
+    why = (f"{failure['type']} in {failure['where']}" if ours else
+           " ".join(filter(None, (failure["error"], str(failure.get("http_status") or ""), failure.get("server_said")))))
+    who, stop = ("a fault in this program", RunStopped) if ours else ("the model server failed", LLMUnavailableError)
+    where = f"{who} at {rec['case_id']} ({rec['mode']}): {why}. That answer wasn't saved. "
+    again = stop(where + "Run the same command again to continue. If it fails the same way again although the server works, "
+                 "it is saved as an error.")
+    if kind(failure) not in map(kind, earlier):
+        raise again
+    if not _server_works(cfg, model, tokens=max((c["estimated_tokens"] for c in rec["calls"]), default=0)):
+        raise again
+    if in_a_row + 1 >= MAX_FAILED_IN_A_ROW:
+        raise stop(where + f"{in_a_row + 1} different answers in a row have now failed twice, although the server answers "
+                   "other prompts of that length. That isn't chance, so nothing more is saved until the cause is gone. "
+                   "Find it before you run the command again.")
+    if not ours:
+        rec.update(server_failed=True, error=f"{failure['error']}: the server failed twice at this answer ({why})")
+
+
+def _failed_in_a_row(records: list[dict]) -> int:
+    """How many of the last answers were saved as failures of the server or of this program."""
+    count = 0
+    for rec in reversed([r for r in records if r.get("status") != "does_not_fit"]):
+        if not (rec.get("server_failed") or rec.get("program_error")):
+            break
+        count += 1
+    return count
 
 
 def run(
@@ -710,11 +778,16 @@ def _run(cfg: EvalConfig, model_factory, embeddings, cases, progress, locked_fil
 
     # Fixed-budget retrieval: the shared retriever's top-k for each question,
     # recorded once and used for every mode's retrieval metrics.
-    with open(run_dir / "fixed_retrieval.jsonl", "w") as f:
-        for c in selected:
-            docs = retriever.search(c.question, k=cfg.top_k)
-            f.write(json.dumps({"case_id": c.id, "texts": [d.page_content for d in docs],
-                                "sources": [d.metadata["source"] for d in docs]}) + "\n")
+    found, found_path = {}, run_dir / "fixed_retrieval.jsonl"
+    for c in selected:
+        docs = retriever.search(c.question, k=cfg.top_k)
+        found[c.id] = {"case_id": c.id, "texts": [d.page_content for d in docs], "sources": [d.metadata["source"] for d in docs]}
+    if cfg.fair and (other := [e["case_id"] for e in _read_lines(found_path) if e != found.get(e["case_id"], e)]):
+        raise ValueError(f"search finds other passages than at the first start, for {', '.join(other[:5])}. The answers so far "
+                         "were made from the first ones, so use a new folder")
+    partial = found_path.with_suffix(".partial")
+    partial.write_text("".join(json.dumps(entry) + "\n" for entry in found.values()))
+    partial.replace(found_path)
 
     meta = {"config": asdict(cfg), "environment": env, "cases": [c.id for c in selected],
             "dataset_review_status": sorted({c.review_status for c in selected}),
@@ -730,13 +803,15 @@ def _run(cfg: EvalConfig, model_factory, embeddings, cases, progress, locked_fil
                               "pieces": len(documents), "documents_before_question": True}
 
     records_path, attempts_path = run_dir / "records.jsonl", run_dir / "failed_attempts.jsonl"
-    done = set(map(_answer_key, _read_lines(records_path)))
+    saved = _read_lines(records_path)
+    done, in_a_row = set(map(_answer_key, saved)), _failed_in_a_row(saved)
+    kinds = [kind for rec in saved if (kind := failure_kind(rec))]
     attempts: dict[tuple, list[dict]] = {}
     for attempt in _read_lines(attempts_path):
         attempts.setdefault(_answer_key(attempt), []).append(attempt)
     todo = [job for job in schedule(cfg, selected, everything_fits is not False) if (job[2], job[0], job[1].id) not in done]
 
-    warm_up = _warm_up(cfg, make_model(1)) if cfg.fair and todo else None      # not an answer, so not in the records
+    warm_up = _ask_something_neutral(cfg, make_model(1)) if cfg.fair and todo else None      # not an answer, so not in the records
     if locked:
         entry = lock.record_start(cfg, env, resume_reason)
         meta.update(starts=entry["starts"], locked={"sha256": entry["locked_sha256"]})
@@ -754,17 +829,29 @@ def _run(cfg: EvalConfig, model_factory, embeddings, cases, progress, locked_fil
                         "seed": getattr(model, "seed", None), "position": position})
             if cfg.fair:
                 earlier = attempts.get(_answer_key(rec), [])
-                if (failure := server_failure(rec["calls"])):
+                failure = rec.get("program_error") or server_failure(rec["calls"])
+                try:
+                    if failure:
+                        _handle_failure(rec, failure, earlier, in_a_row, cfg, model)
+                    elif timed_out(rec["calls"]):
+                        _handle_timeout(rec, cfg, model)
+                except (LLMUnavailableError, RunStopped):
                     with open(attempts_path, "a") as f:
                         f.write(json.dumps({"mode": mode, "repeat": repeat, "case_id": c.id, "at": lock.now(),
-                                            **failure, "calls": rec["calls"]}) + "\n")
-                    _handle_server_failure(rec, failure, earlier, cfg, model)
+                                            **(failure or {"error": "LLMTimeoutError"}), "calls": rec["calls"]}) + "\n")
+                    raise
+                if rec.get("status") != "does_not_fit":
+                    in_a_row = in_a_row + 1 if failure else 0
                 if earlier:
                     rec["failed_attempts"] = [{k: v for k, v in a.items() if k not in ("mode", "repeat", "case_id")}
                                               for a in earlier]
             out.write(json.dumps(rec) + "\n")
             out.flush()
-            progress(f"[{mode} r{repeat}] {c.id} {rec.get('status', '')} {rec.get('latency_s', '')}s")
+            if (kind := failure_kind(rec)):
+                kinds.append(kind)
+            late = kinds.count("timeout")
+            progress(f"[{mode} r{repeat}] {c.id} {kind or rec.get('status', '')} {rec.get('latency_s', '')}s · "
+                     f"{len(kinds) - late} errors, {late} timeouts so far")
 
     original_error = None
     if "original" in cfg.modes:

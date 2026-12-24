@@ -13,12 +13,14 @@ from typing import Any, Optional
 
 from langchain_core.retrievers import BaseRetriever
 
-from llm import ChatModel, LLMError, LLMResult, LLMUnavailableError, Message
+from llm import ChatModel, LLMError, LLMResult, LLMTimeoutError, Message
+from llm.structured import clean_text
 
 # A piece is up to six letters of a word (three if they are capitals), one digit,
 # one symbol, a line break or a run of spaces.
 _PIECE_RE = re.compile(r"[A-Z]?[a-z]{1,6}|[A-Z]{1,3}|[ \t]{2,}|[^A-Za-z\s]|\n")
 _PROMPT_OVERHEAD = 64      # what a chat template adds around the messages
+MAX_FAILED_IN_A_ROW = 3    # answers that fail twice although the server works. Then something else is wrong
 _THINKING_RE = re.compile(r"</?think|<\|?channel", re.I)
 
 
@@ -39,9 +41,32 @@ def has_thinking(answer: str) -> bool:
     return bool(_THINKING_RE.search(answer))
 
 
+def timed_out(calls: list[dict]) -> bool:
+    return any(c.get("error") == LLMTimeoutError.__name__ for c in calls)
+
+
 def server_failure(calls: list[dict]) -> Optional[dict]:
-    """The first call that failed because of the server: a lost connection or an HTTP error, but not a timeout."""
-    return next((c for c in calls if c.get("error") == LLMUnavailableError.__name__ or c.get("http_status")), None)
+    """The first call that failed because of the server: a lost connection, an HTTP error or a reply that
+    isn't in its format, but not a timeout."""
+    return next((c for c in calls if c.get("error") not in (None, LLMTimeoutError.__name__)), None)
+
+
+def failure_kind(rec: dict) -> Optional[str]:
+    """Why an answer failed, so that a fault of ours or the server's never looks like the model's. None if it didn't."""
+    error = str(rec.get("error") or "")
+    if rec.get("status") == "does_not_fit":
+        return None
+    if error.startswith("ProgramError"):
+        return "our own fault"
+    if rec.get("server_failed"):
+        return "server"
+    if error.startswith(PromptTooLongError.__name__):
+        return "prompt too long"
+    if not error:                                # a model can also reply with nothing at all
+        return None if (rec.get("answer") or "").strip() else "broken reply"
+    if rec.get("status") == "timeout" or LLMTimeoutError.__name__ in error:
+        return "timeout"
+    return "broken reply" if "invalid structured output" in error or "the answer was empty" in error else "other"
 
 
 class PromptTooLongError(RuntimeError):
@@ -139,6 +164,7 @@ class MeteredModel:
         finally:
             call["time_s"] = round(time.perf_counter() - start, 3)
             self.calls.append(call)
+        result.text = clean_text(result.text)
         for name in ("prompt_tokens", "cached_prompt_tokens", "completion_tokens", "load_s", "prompt_s", "answer_s",
                      "stop_reason", "thinking"):
             value = getattr(result, name)
