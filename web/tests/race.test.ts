@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { RaceData, Sentence } from "../src/data.ts";
-import { cutDocument, documentsOf, firstCited, foundBy, isHighlighted, ranCheck, resultSentence, searchesStarted, splitCitations, stepAt, timesAsLong } from "../src/race.ts";
+import { cutDocument, documentsOf, firstCited, foundBy, isHighlighted, ranCheck, searchesStarted, splitCitations, stepAt } from "../src/race.ts";
 
 const data = JSON.parse(readFileSync(new URL("../public/data/race.json", import.meta.url), "utf8")) as RaceData;
 const run = (question: string, approach: string) => data.questions.find((q) => q.id === question)!.runs[approach]!;
@@ -82,22 +82,4 @@ test("a sentence that cites two policies opens both, and a refusal opens none", 
 test("every sentence that opens a page shows a citation number, and no other sentence does", () => {
   for (const s of runs.flatMap((r) => r.sentences)) assert.equal(splitCitations(s.text).length > 1, s.cites.length > 0, s.text);
   assert.deepEqual(splitCitations("Up to $200 [1, 3]."), ["Up to $200 ", "[1, 3]", "."]);
-});
-
-test("the time ratio reads as plain words", () => {
-  assert.deepEqual([2.17, 1.96, 3.1, 2.4, 1.5, 1.2, 1.04, 0.97].map(timesAsLong), ["about twice as long", "about twice as long",
-    "about 3 times as long", "about 2.5 times as long", "about 1.5 times as long", "about 1.2 times as long", "about as long", "about as long"]);
-});
-
-test("the result sentence follows the data, whichever way it goes", () => {
-  const b = data.benchmark;
-  const timed = (verdict: string, agent: number) => resultSentence({ ...b, questions: 40, verdict, approaches: {
-    standard: { ...b.approaches.standard!, medianSeconds: 1 }, agentic: { ...b.approaches.agentic!, medianSeconds: agent } } });
-  assert.equal(timed("no clear difference", 2.17),
-    "In the full test of 40 questions there was no clear difference in correct answers, and the agent took about twice as long.");
-  assert.equal(timed("Single search was right more often", 3),
-    "The single search was right more often in the full test of 40 questions, and the agent took about 3 times as long.");
-  assert.equal(timed("Agent was right more often", 1),
-    "The agent was right more often in the full test of 40 questions, and the agent took about as long.");
-  assert.ok(resultSentence(b).includes(`${b.questions} questions`) && resultSentence(b).toLowerCase().includes(b.verdict.toLowerCase()));
 });

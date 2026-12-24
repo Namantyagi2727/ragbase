@@ -27,7 +27,7 @@ export function App() {
     if (last.current === results) return;
     last.current = results;
     main.current?.focus({ preventScroll: true });
-    scrollTo(0, 0);
+    if (location.hash !== "#scores") scrollTo(0, 0);
   }, [results]);
 
   // Coming back from a race that was opened in the results returns to its row, once.

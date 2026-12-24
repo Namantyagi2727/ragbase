@@ -21,7 +21,7 @@ export function WaitChart({ groups, approaches, races }: Props) {
   const show = (row: HTMLElement) => {
     last.current = row.dataset.row!;
     setActive(last.current);
-    setAbove(row.getBoundingClientRect().bottom > innerHeight - 110);
+    setAbove(row.getBoundingClientRect().bottom > innerHeight - 250);
   };
 
   // The chart is one stop for the Tab key. Arrow keys move from row to row and take the focus along,
@@ -78,7 +78,12 @@ export function WaitChart({ groups, approaches, races }: Props) {
                 </div>
                 {id === active && (
                   <div className={above ? "details above" : "details"} aria-hidden="true">
-                    {marks.map((m) => <p key={m.approach.id}><Mark color={m.approach.color} /> {m.details}</p>)}
+                    {marks.map((m) => (
+                      <div key={m.approach.id}>
+                        <p><Mark color={m.approach.color} /> {m.details}</p>
+                        {m.note && <p className="note">{m.note}</p>}
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
@@ -87,7 +92,7 @@ export function WaitChart({ groups, approaches, races }: Props) {
         </section>
       ))}
       <p className="sr-only" role="status">
-        {current && `${current.text} ${current.marks.map((m) => `${m.details}.`).join(" ")}`}
+        {current && `${current.text} ${current.marks.map((m) => `${m.details}.${m.note ? ` ${m.note}` : ""}`).join(" ")}`}
       </p>
     </div>
   );

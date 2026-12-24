@@ -1,5 +1,4 @@
-import type { Doc, RaceData, Run, Sentence, Step } from "./data.ts";
-import { theVerdict } from "./results.ts";
+import type { Doc, Run, Sentence, Step } from "./data.ts";
 
 /** The step under way at a moment, or undefined once the answer is in. */
 export function stepAt(run: Run, seconds: number): Step | undefined {
@@ -66,22 +65,7 @@ export function firstCited(run: Run): number | undefined {
   return index < 0 ? undefined : index;
 }
 
-/** How long the agent took, as a multiple of the single search. */
-export function timesAsLong(ratio: number): string {
-  const rounded = ratio < 1.75 ? Math.round(ratio * 10) / 10 : Math.round(ratio * 2) / 2;
-  if (rounded === 1) return "about as long";
-  return rounded === 2 ? "about twice as long" : `about ${rounded} times as long`;
-}
-
-/** The full test's result in one sentence. */
-export function resultSentence({ questions, verdict, approaches }: RaceData["benchmark"]): string {
-  const test = `the full test of ${questions} questions`;
-  const correct = verdict === "no clear difference" ? `In ${test} there was ${verdict} in correct answers`
-    : `${theVerdict(verdict, true)} in ${test}`;
-  return `${correct}, and the agent took ${timesAsLong(approaches.agentic!.medianSeconds / approaches.standard!.medianSeconds)}.`;
-}
-
-/** The view an address asks for: "#results", "#race-V02" for one question, or the race with its first question. */
+/** The view an address asks for: "#results", "#scores" for the scores further down, "#race-V02" for one question, or the race with its first question. */
 export function viewAt(hash: string): { results: boolean; question: string | undefined } {
-  return { results: hash === "#results", question: /^#race-(.+)$/.exec(hash)?.[1] };
+  return { results: hash === "#results" || hash === "#scores", question: /^#race-(.+)$/.exec(hash)?.[1] };
 }

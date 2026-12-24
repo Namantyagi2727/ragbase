@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import type { RaceData } from "./data.ts";
 import { QuestionPicker } from "./QuestionPicker.tsx";
-import { resultSentence } from "./race.ts";
 import { Race } from "./Race.tsx";
+import { answer, clearSentence } from "./results.ts";
 
 export function RaceView({ data, asked }: { data: RaceData; asked: string | undefined }) {
   const { questions, recorded, benchmark } = data;
@@ -19,7 +19,7 @@ export function RaceView({ data, asked }: { data: RaceData; asked: string | unde
       <div className="intro">
         <div>
           <h1>When is an AI agent worth it?</h1>
-          <p className="result">{resultSentence(benchmark)}</p>
+          <p className="result">{answer(benchmark, `In the full test of ${benchmark.questions} questions`)}.</p>
         </div>
         <p>
           Here an agent and a single search use the same {data.documents.length} documents. The agent plans first. If it
@@ -32,8 +32,12 @@ export function RaceView({ data, asked }: { data: RaceData; asked: string | unde
         <div className="about">
           <p>
             These {questions.length} questions were picked to show different behaviour, not to keep score. For
-            all {benchmark.questions}, and how they were scored, see the <a href="#results">results of the full test</a>.
-            The sentence at the top compares each approach's median time.
+            all {benchmark.questions}, see the <a href="#results">results of the full test</a>. The sentence at the top compares
+            each approach's median time.
+          </p>
+          <p>
+            In the full test a language model read the answers twice to score them. {clearSentence(benchmark.verdict)}{" "}
+            <a href="#scores">See how they were scored</a>.
           </p>
           <p>
             Recorded on {day} with {recorded.model} on {recorded.machine}. The company and its documents are made up. The

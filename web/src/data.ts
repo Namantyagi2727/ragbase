@@ -52,8 +52,7 @@ export interface RaceData {
     date: string;
     model: string;
     questions: number;
-    /** "no clear difference", or a sentence such as "Agent was right more often". */
-    verdict: string;
+    verdict: Verdict;
     approaches: Record<string, Figures>;
   };
   approaches: Approach[];
@@ -63,26 +62,45 @@ export interface RaceData {
 
 export interface Score { answers: number; correct: number }
 export interface Figures extends Score { medianSeconds: number; modelCalls: number }
-export interface ResultQuestion { id: string; category: string; question: string; approaches: Record<string, Figures> }
 
-/** `difference`, `low` and `high` are shares of correct answers: -0.04 is 4 points in 100 fewer. */
-export interface Comparison {
-  approach: string;
-  against: string;
-  same: number;
+/** How one way of scoring marked a question's runs. "mixed": right, but the answer contradicts itself. */
+export interface Tally { right: number; mixed: number; wrong: number }
+export interface QuestionFigures extends Figures { marks: { keywords: Tally; reading_1: Tally; reading_2: Tally } }
+export interface ResultQuestion { id: string; category: string; question: string; approaches: Record<string, QuestionFigures> }
+
+/** Which approach got more right: its id, or null when that isn't clear. Decided in scripts/export_web_data.py. */
+export interface Verdict {
+  winner: string | null;
+  /** Who is clearly ahead in both readings, with answers that contradict themselves counted as wrong, then as right. */
+  clearIfContradictionsWrong: string | null;
+  clearIfContradictionsRight: string | null;
+}
+
+/** One way of scoring every answer. `difference`, `low` and `high` are the agent's share of right answers minus the
+ *  single search's: -0.04 is 4 points in 100 fewer. */
+export interface Scoring {
+  scoredBy: "keywords" | "reading_1" | "reading_2";
+  /** How answers that contradict themselves count. The keyword check doesn't notice them. */
+  contradictionsCount: "right" | "wrong" | null;
+  /** The scoring behind every other number in the file. */
+  shown: boolean;
+  answers: number;
+  right: Record<string, number>;
   difference: number;
   low: number;
   high: number;
-  /** "no clear difference", or a sentence such as "Agent was right more often". */
-  verdict: string;
 }
 
 export interface Result {
   source: string;
+  readingsSource: string;
   model: string;
   repeats: number;
   approaches: Record<string, Figures>;
-  comparisons: Comparison[];
+  verdict: Verdict;
+  scorings: Scoring[];
+  /** Answers the keyword check passed although both readings found them wrong. */
+  keywordsPassedWrong: Record<string, number>;
   questions: ResultQuestion[];
 }
 
