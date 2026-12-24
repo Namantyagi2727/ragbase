@@ -31,7 +31,7 @@ sys.path.insert(0, str(ROOT))
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter  # noqa: E402
 
-from citations import CITE_RE, extract_citations, split_claims  # noqa: E402
+from citations import CITE_RE, extract_citations, split_claims, strip_list_marker  # noqa: E402
 from evals import readings as rd  # noqa: E402
 from evals.dataset import load_cases  # noqa: E402
 from evals.metrics import percentile  # noqa: E402
@@ -74,11 +74,8 @@ def split_sentences(paragraph: str) -> list[str]:
 
 
 def _plain(text: str) -> str:
-    """Letters and digits only, without citations, so the same sentence matches however it was cut.
-
-    Leading digits go too, because the agent drops them from its claims as if they were list numbers.
-    """
-    return re.sub(r"\W+", "", CITE_RE.sub("", text).lstrip("-*•0123456789. )")).lower()
+    """Letters and digits only, without citations or list markers, so the same sentence matches however it was cut."""
+    return re.sub(r"\W+", "", strip_list_marker(CITE_RE.sub("", text))).lower()
 
 
 def confirmed_claims(answer: str, check: dict) -> set[str]:

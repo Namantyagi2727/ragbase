@@ -43,6 +43,11 @@ def test_a_sentence_after_a_trailing_citation_is_checked_against_its_own_evidenc
     assert problems == ["The adult limit is 0.08 percent [2]. (not in cited evidence: 0.08)"]
 
 
+def test_a_figure_that_opens_a_sentence_is_checked():
+    assert numeric_mismatches("99 dollars is the highest fine [1].", EV) == [
+        "99 dollars is the highest fine [1]. (not in cited evidence: 99)"]
+
+
 def _assess(answer, verdicts=None, recommendation="accept", **kw):
     out = None if verdicts is None else VerifierOutput(
         verdicts=[ClaimVerdict(**v) for v in verdicts], recommendation=recommendation, **kw)

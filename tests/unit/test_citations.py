@@ -132,6 +132,26 @@ def test_splitting_that_stays_as_it_was(text, claims):
     assert split_claims(text) == claims
 
 
+@pytest.mark.parametrize("text,claims", [
+    # a figure at the start is part of the sentence
+    ("60 dollars is the daily limit [1]. 15 days is the deadline [2].",
+     ["60 dollars is the daily limit [1].", "15 days is the deadline [2]."]),
+    (".02 percent is the lower limit [1].", [".02 percent is the lower limit [1]."]),
+    ("1.5 days build up each month [1].", ["1.5 days build up each month [1]."]),
+    ("2024 brought a higher allowance [1].", ["2024 brought a higher allowance [1]."]),
+    ("Approval is needed here. [1] 60 dollars is the daily limit. [2]",
+     ["Approval is needed here [1].", "60 dollars is the daily limit [2]."]),
+    # list markers are not
+    ("- 60 dollars is the daily limit [1].\n* Ask your manager first [2].\n• Book the trip after that [3].",
+     ["60 dollars is the daily limit [1].", "Ask your manager first [2].", "Book the trip after that [3]."]),
+    ("1. 60 dollars is the daily limit [1].\n2) Ask your manager first [2].\n  3) [3] Book the trip after that.",
+     ["60 dollars is the daily limit [1].", "Ask your manager first [2].", "[3] Book the trip after that."]),
+    ("- 1) 60 dollars is the daily limit [1].", ["60 dollars is the daily limit [1]."]),
+])
+def test_only_real_list_markers_are_removed(text, claims):
+    assert split_claims(text) == claims
+
+
 def test_sources_heading_is_not_a_claim():
     assert split_claims("Answer sentence with enough words [1].\nSources: [1]") == [
         "Answer sentence with enough words [1]."
