@@ -26,7 +26,7 @@ your machine with [Ollama](https://ollama.com) by default.
 The page shows a single search (Standard RAG) and the agent (Agentic RAG)
 answering the same question. Every sentence with a citation opens the source
 page it points to. A second view charts all 42 benchmark questions: how long
-each approach took, and which answers were wrong. You need to install nothing
+each approach took, and how its answers were scored. You need to install nothing
 to use it. To try your own
 documents and questions, run the app locally.
 
