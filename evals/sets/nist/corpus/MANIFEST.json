@@ -1,0 +1,11 @@
+{
+  "version": "1.0.0",
+  "files": {
+    "corpus/nist_authentication_2017.txt": "a864390a0d22abd2538dc978f2f4173bea65048305e1cd35059d724add045c71",
+    "corpus/nist_authentication_2025.txt": "c123c8ee685cd8ab9094d0a659aa243631ff0de3697e7dcbd0289f590eac3022",
+    "corpus/nist_digital_identity_2017.txt": "5581eb1b5caffe1c48a9b552ade20685093c0b5011a1367594130187d175ebe1",
+    "corpus/nist_digital_identity_2025.txt": "4786eda41a1f106968ec88bd34f191d76d9e5c099ac93b843e6e2fbc680c7fe5",
+    "corpus/nist_identity_proofing_2017.txt": "2d61a82062086a958a3bd243fa6828ad4937630ede4a1b742242e21dc66deed6",
+    "corpus/nist_identity_proofing_2025.txt": "07cc92ff82b741414dedcea190ad67a4e81246589d0edc17b92f8837ad034b7a"
+  }
+}
