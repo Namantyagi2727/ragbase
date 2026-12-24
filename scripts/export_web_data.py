@@ -12,7 +12,8 @@ turns the agent's trace into timed steps. It stops if a recorded passage does
 not match the documents exactly.
 
 results.json holds the full benchmark question by question. It reads the saved
-answers in evals/published/ and the question texts in evals/cases.jsonl.
+answers and the two readings of them in evals/published/, and the question
+texts in evals/cases.jsonl. evals/readings.py does the scoring.
 
 No model, index or network is used.
 """
@@ -20,8 +21,6 @@ No model, index or network is used.
 from __future__ import annotations
 
 import json
-import math
-import random
 import re
 import sys
 from functools import cache
@@ -33,23 +32,23 @@ sys.path.insert(0, str(ROOT))
 from langchain_text_splitters import RecursiveCharacterTextSplitter  # noqa: E402
 
 from citations import CITE_RE, extract_citations, split_claims  # noqa: E402
+from evals import readings as rd  # noqa: E402
 from evals.dataset import load_cases  # noqa: E402
-from evals.metrics import paired_comparison, percentile  # noqa: E402
+from evals.metrics import percentile  # noqa: E402
 
 DATA = ROOT / "showcase" / "data"
 CURATION = ROOT / "showcase" / "curation.json"
-BENCHMARK = ROOT / "evals" / "published" / "2026-10-15_llama3.2-3b.json"
 OUT_DIR = ROOT / "web" / "public" / "data"
 
 APPROACHES = [{"id": "standard", "name": "Single search", "color": "yellow"},
               {"id": "agentic", "name": "Agent", "color": "green"}]
 
-RESAMPLES = 100_000
-SEED = 20261222
-NO_CLEAR_DIFFERENCE = "no clear difference"
+# The page shows one scoring: the first reading, with answers that contradict themselves counted as wrong.
+SHOWN = ("reading_1", False)
 METHOD = (f"The range is a 95% percentile interval from a paired bootstrap: we redraw the questions at random "
-          f"{RESAMPLES:,} times (fixed seed {SEED}) and each time average, over the questions drawn, the share of "
-          "repeats one approach got right minus the share the other got right.")
+          f"{rd.RESAMPLES:,} times (fixed seed {rd.SEED}) and each time average, over the questions drawn, the share of "
+          "repeats one approach got right minus the share the other got right. A gap is clear only when the ranges of "
+          "both readings leave out zero on the same side.")
 
 # A sentence ends at . ! or ? (and a closing quote), and keeps citations that follow it:
 # "... age 21. [1] [2, 3]"
@@ -213,16 +212,10 @@ def figures(answers: list[dict]) -> dict:
             "modelCalls": round(sum(r["model_calls"] for r in answers) / len(answers), 1)}
 
 
-def build_benchmark(saved: dict) -> dict:
-    """The full test in a few figures. A question counts as correct when most of its repeats were."""
-    rows = [{**a, "keyword_correct": a["correct"]} for a in saved["answers"]]
-    pairs = paired_comparison(rows, "agentic", "standard")
-
-    return {"source": str(BENCHMARK.relative_to(ROOT)), "date": saved["date"], "model": saved["model"],
-            "questions": len({r["case_id"] for r in rows}), "repeats": len({r["repeat"] for r in rows}),
-            "same": len(pairs["ties_both_right"]) + len(pairs["ties_both_wrong"]),
-            "onlyAgentCorrect": len(pairs["wins"]), "onlySearchCorrect": len(pairs["losses"]),
-            "approaches": {a["id"]: figures([r for r in rows if r["mode"] == a["id"]]) for a in APPROACHES}}
+def build_benchmark(result: dict) -> dict:
+    """The full test in a few figures, for the sentence at the top of the race view."""
+    kept = ("source", "date", "model", "repeats", "approaches", "verdict")
+    return {"questions": len(result["questions"]), **{key: result[key] for key in kept}}
 
 
 def build() -> dict:
@@ -241,31 +234,43 @@ def build() -> dict:
                  for cid in curation["page_order"]]
     return {"recorded": {"date": prov["recorded_at"][:10], "model": prov["model"], "commit": prov["git_commit"],
                          "machine": "one Apple Silicon Mac"},
-            "benchmark": {**build_benchmark(json.loads(BENCHMARK.read_text())),
-                          "verdict": build_results()["results"][0]["comparisons"][0]["verdict"]},
+            "benchmark": build_benchmark(build_results()["results"][0]),
             "approaches": APPROACHES, "documents": documents, "questions": questions}
 
 
-def difference_range(differences: list[float]) -> tuple[float, float]:
-    """95% range for the mean of per-question differences: a bootstrap over questions."""
-    rng = random.Random(SEED)
-    count = len(differences)
-    means = [math.fsum(rng.choices(differences, k=count)) / count for _ in range(RESAMPLES)]
-    return percentile(means, 2.5) + 0.0, percentile(means, 97.5) + 0.0  # + 0.0 turns -0.0 into 0.0
+def verdict(scorings: list[dict], approach: str = "agentic", against: str = "standard") -> dict:
+    """The only place that may name a winner. The keyword check has no say, because it passes some wrong answers.
+
+    With self-contradicting answers counted one way, a gap is clear when both readings' ranges leave out zero on
+    the same side. There is a winner when that holds for at least one way of counting them, and no reading points
+    the other way under either.
+    """
+    readings = [s for s in scorings if s["mixed_counts"] is not None]
+
+    def clear(mixed_counts: bool) -> str | None:
+        pair = [s for s in readings if s["mixed_counts"] is mixed_counts]
+        if {s["scored_by"] for s in pair} != set(rd.READING_IDS):
+            raise ValueError("a verdict needs both readings")
+        return approach if all(s["low"] > 0 for s in pair) else against if all(s["high"] < 0 for s in pair) else None
+
+    as_wrong, as_right = clear(False), clear(True)
+    ahead = {approach if s["difference"] > 0 else against for s in readings if s["difference"]}
+    winner = next(iter(ahead)) if len(ahead) == 1 and (as_wrong or as_right) else None
+    return {"winner": winner, "clearIfContradictionsWrong": as_wrong, "clearIfContradictionsRight": as_right}
 
 
-def verdict(low: float, high: float, approach: str, against: str) -> str:
-    """The only place that may name a winner, and only when the range leaves out zero."""
-    if low <= 0 <= high:
-        return NO_CLEAR_DIFFERENCE
-    return f"{approach if low > 0 else against} was right more often"
-
-
-def build_result(saved: dict, source: str) -> dict:
-    """One benchmark run of one model, question by question."""
+def build_result(saved: dict, readings: dict, scorings: list[dict]) -> dict:
+    """One benchmark run of one model, question by question. `scorings` is what evals.readings.summary() returns."""
     ids = [a["id"] for a in APPROACHES]
-    names = {a["id"]: a["name"] for a in APPROACHES}
-    rows = [{**a, "keyword_correct": a["correct"]} for a in saved["answers"] if a["mode"] in ids]
+    answers = {(a["case_id"], a["mode"], a["repeat"]): a for a in saved["answers"] if a["mode"] in ids}
+    marks = {(a["case_id"], run["mode"], run["repeat"]): {reading: a[reading]["mark"] for reading in rd.READING_IDS}
+             for a in readings["answers"] for run in a["runs"]}
+    if sorted(marks) != sorted(answers):
+        raise ValueError("the readings do not mark every answer once")
+    correct = {(r["case_id"], r["mode"], r["repeat"]): r["correct"] for r in rd.reading_rows(readings, *SHOWN)}
+    rows = [{**answer, **marks[key], "keywords": answer["correct"], "correct": correct[key]}
+            for key, answer in answers.items()]
+
     repeats = {r["repeat"] for r in rows}
     by_question: dict[str, dict[str, list[dict]]] = {}
     for row in rows:
@@ -273,36 +278,45 @@ def build_result(saved: dict, source: str) -> dict:
     for cid, runs in by_question.items():
         if any(sorted(r["repeat"] for r in runs[i]) != sorted(repeats) for i in ids):
             raise ValueError(f"{cid} does not have one answer per approach and repeat")
-
-    def compare(approach: str, against: str) -> dict:
-        pairs = paired_comparison(rows, approach, against)
-        differences = [(sum(r["correct"] for r in runs[approach]) - sum(r["correct"] for r in runs[against]))
-                       / len(repeats) for runs in by_question.values()]
-        low, high = difference_range(differences)
-        return {"approach": approach, "against": against,
-                "same": len(pairs["ties_both_right"]) + len(pairs["ties_both_wrong"]),
-                "onlyApproachCorrect": len(pairs["wins"]), "onlyAgainstCorrect": len(pairs["losses"]),
-                "difference": round(math.fsum(differences) / len(differences), 3) + 0.0, "low": low, "high": high,
-                "verdict": verdict(low, high, names[approach], names[against])}
-
     cases = [c for c in load_cases(labels=saved["scoring"]["labels"]) if c.id in by_question]
     if len(cases) != len(by_question):
         raise ValueError(f"unknown questions: {sorted(set(by_question) - {c.id for c in cases})}")
-    return {"source": source, "date": saved["date"],
-            "model": saved["model"], "modelDigest": saved["model_digest"], "scoring": saved["scoring"],
-            "repeats": len(repeats),
-            "approaches": {i: figures([r for r in rows if r["mode"] == i]) for i in ids},
-            "comparisons": [compare(i, ids[0]) for i in ids[1:]],
+
+    totals = {i: figures([r for r in rows if r["mode"] == i]) for i in ids}
+    shown = next(s for s in scorings if (s["scored_by"], s["mixed_counts"]) == SHOWN)
+    if shown["right"] != {i: totals[i]["correct"] for i in ids}:
+        raise ValueError("the scorings do not belong to these answers")
+
+    def tallies(runs: list[dict]) -> dict:
+        """How each way of scoring marked one question's runs."""
+        return {"keywords": {"right": sum(r["keywords"] for r in runs), "mixed": 0,
+                             "wrong": sum(not r["keywords"] for r in runs)},
+                **{reading: {mark: sum(r[reading] == mark for r in runs) for mark in ("right", "mixed", "wrong")}
+                   for reading in rd.READING_IDS}}
+
+    return {"source": str(rd.ANSWERS.relative_to(ROOT)), "readingsSource": str(rd.READINGS.relative_to(ROOT)),
+            "date": saved["date"], "model": saved["model"], "modelDigest": saved["model_digest"],
+            "keywordCheck": {"labels": saved["scoring"]["labels"], "scorer": saved["scoring"]["scorer"]},
+            "readings": {"date": readings["read_on"], "how": readings["how"], "marks": readings["marks"]},
+            "repeats": len(repeats), "approaches": totals, "verdict": verdict(scorings),
+            "scorings": [{"scoredBy": s["scored_by"],
+                          "contradictionsCount": {None: None, True: "right", False: "wrong"}[s["mixed_counts"]],
+                          "shown": s is shown, "answers": s["answers"], "right": {i: s["right"][i] for i in ids},
+                          "difference": round(s["difference"], 3) + 0.0, "low": s["low"], "high": s["high"]}
+                         for s in scorings],
+            "keywordsPassedWrong": {i: sum(r["mode"] == i and r["keywords"] and
+                                           all(r[reading] == "wrong" for reading in rd.READING_IDS) for r in rows)
+                                    for i in ids},
             "questions": [{"id": c.id, "category": c.category, "question": c.question,
-                           "approaches": {i: figures(by_question[c.id][i]) for i in ids}} for c in cases]}
+                           "approaches": {i: {**figures(by_question[c.id][i]), "marks": tallies(by_question[c.id][i])}
+                                          for i in ids}} for c in cases]}
 
 
 @cache
 def build_results() -> dict:
     """The full benchmark. `results` has one entry per run, so more models are more entries."""
-    saved = json.loads(BENCHMARK.read_text())
-    return {"method": METHOD, "approaches": APPROACHES,
-            "results": [build_result(saved, str(BENCHMARK.relative_to(ROOT)))]}
+    saved, readings = json.loads(rd.ANSWERS.read_text()), json.loads(rd.READINGS.read_text())
+    return {"method": METHOD, "approaches": APPROACHES, "results": [build_result(saved, readings, rd.summary())]}
 
 
 def render(data: dict) -> str:

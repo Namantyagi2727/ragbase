@@ -1,4 +1,4 @@
-import type { Approach, Comparison, Result, ResultQuestion, Score } from "./data.ts";
+import type { Approach, Figures, QuestionFigures, Result, ResultQuestion, Score, Scoring, Tally, Verdict } from "./data.ts";
 
 /** What each question type in the benchmark tests, in plain words. */
 const GROUP_NAMES: Record<string, string> = {
@@ -19,7 +19,7 @@ export interface Group { category: string; name: string; questions: ResultQuesti
 const sum = (numbers: number[]) => numbers.reduce((a, b) => a + b, 0);
 const spread = (numbers: number[]) => Math.max(...numbers) - Math.min(...numbers);
 
-/** Right means that most of its runs were right. */
+/** Right means that most of its runs were right, by the scoring that the page shows. */
 export const isRight = (score: Score) => score.correct * 2 > score.answers;
 
 /** The one approach that was right, when no other was. */
@@ -55,58 +55,75 @@ export function timeTicks(max: number): number[] {
 export const nameOf = (approaches: readonly Approach[], id: string) =>
   `the ${approaches.find((a) => a.id === id)!.name.toLowerCase()}`;
 
-/** A share as points out of 100. Rounds to whole points, unless that would hide a small difference. */
-function points(share: number): number {
-  const exact = Math.abs(share * 100);
-  return Math.round(exact) || Math.round(exact * 10) / 10;
+/** How long the agent took, as a multiple of the single search. */
+export function timesAsLong(ratio: number): string {
+  const rounded = ratio < 1.75 ? Math.round(ratio * 10) / 10 : Math.round(ratio * 2) / 2;
+  if (rounded === 1) return "about as long";
+  return rounded === 2 ? "about twice as long" : `about ${rounded} times as long`;
 }
 
-function moreOrLess(share: number): string {
-  const n = points(share);
-  return n === 0 ? "no difference" : `${n} ${n === 1 ? "point" : "points"} ${share > 0 ? "more" : "less"}`;
+/** The full test's result in one sentence. It says who got more right only if the verdict does. */
+export function answer(test: { verdict: Verdict; approaches: Record<string, Figures> }, where: string): string {
+  const { verdict: { winner }, approaches: { agentic, standard } } = test;
+  const took = `took ${timesAsLong(agentic!.medianSeconds / standard!.medianSeconds)}`;
+  return winner ? `${where} the agent got ${winner === "agentic" ? "more" : "fewer"} right than one search, and ${took}`
+    : `${where} there was no clear difference in right answers, and the agent ${took}`;
 }
 
-export function headline({ same, verdict }: Comparison, questions: number): string {
-  return verdict === "no clear difference" ? `The two came out the same on ${same} of ${questions} questions`
-    : theVerdict(verdict, true);
+/** How far the verdict depends on the way answers that contradict themselves are counted. */
+export function clearSentence({ winner, clearIfContradictionsWrong: wrong, clearIfContradictionsRight: right }: Verdict): string {
+  if (!wrong && !right) return "However answers that contradict themselves are counted, the two readings don't both show a clear gap.";
+  if (!winner) return "The readings point different ways, depending on how answers that contradict themselves are counted.";
+  if (wrong && right) return "However answers that contradict themselves are counted, both readings show a clear gap.";
+  const [clear, unclear] = wrong ? ["wrong", "right"] : ["right", "wrong"];
+  return `If answers that contradict themselves count as ${clear}, both readings show a clear gap. If they count as ${
+    unclear}, the gap isn't clear.`;
 }
 
-/** What "the same" in the headline means. Says nothing when the verdict names a winner, because the headline does too. */
-export function samenessSentence(result: Result, { approach, against, verdict }: Comparison): string | undefined {
-  if (verdict !== "no clear difference") return undefined;
-  const right = result.questions.map((q) => [approach, against].filter((id) => isRight(q.approaches[id]!)).length);
-  const runs = result.repeats > 1 ? ` in most of ${result.repeats} runs` : "";
-  return `Both were scored right${runs} on ${right.filter((n) => n === 2).length} of them, and neither was on the other ${
-    right.filter((n) => n === 0).length}.`;
+/** Percentage points with a sign: -0.135 is "\u221213.5". */
+export function signed(share: number): string {
+  const n = (Math.abs(share) * 100).toFixed(1);
+  return n === "0.0" ? n : `${share < 0 ? "\u2212" : "+"}${n}`;
 }
 
-/** The verdict names an approach, as in "Agent was right more often". Its words stay; it only gains an article. */
-export function theVerdict(verdict: string, start = false): string {
-  return `${start ? "The" : "the"} ${verdict[0]!.toLowerCase()}${verdict.slice(1)}`;
+const SCORED_BY: Record<Scoring["scoredBy"], string> = {
+  keywords: "Keyword check", reading_1: "First reading", reading_2: "Second reading",
+};
+
+/** The scorings in the order of the page: the keyword check, then the readings with contradictions wrong, then right. */
+export function scoringGroups(scorings: Scoring[]): { count: Scoring["contradictionsCount"]; rows: (Scoring & { name: string })[] }[] {
+  return ([null, "wrong", "right"] as const).map((count) => ({
+    count, rows: scorings.filter((s) => s.contradictionsCount === count).map((s) => ({ ...s, name: SCORED_BY[s.scoredBy] })),
+  }));
 }
 
-export function differenceSentence(c: Comparison, approaches: readonly Approach[]): string {
-  const [one, other] = [nameOf(approaches, c.approach), nameOf(approaches, c.against)];
-  const n = points(c.difference);
-  const often = n === 0 ? `right as often as ${other}`
-    : `right ${n} percentage ${n === 1 ? "point" : "points"} ${c.difference > 0 ? "more" : "less"} often than ${other}`;
-  const range = `the likely range runs from ${moreOrLess(c.low)} to ${moreOrLess(c.high)}`;
-  const unclear = c.verdict === "no clear difference";
-  return `T${one.slice(1)} was ${often}${unclear && n > 0 ? ", but" : ", and"} ${range}, so ${
-    unclear ? "there is no clear difference" : theVerdict(c.verdict)}.`;
+/** The scoring behind the chart and the numbers table, for the end of a sentence. */
+export function shownScoring(scorings: Scoring[]): string {
+  const { scoredBy, contradictionsCount: count } = scorings.find((s) => s.shown)!;
+  return `the ${SCORED_BY[scoredBy].toLowerCase()}${count ? `, with answers that contradict themselves counted as ${count}` : ""}`;
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const seconds = (n: number) => `${n.toFixed(2)}\u00a0s`;
 
-/** The median waits of the two approaches in a comparison. */
-export function timeSentence(c: Comparison, result: Result, approaches: readonly Approach[]): string {
-  const wait = (id: string) => seconds(result.approaches[id]!.medianSeconds);
-  return `The median wait was ${wait(c.approach)} for ${nameOf(approaches, c.approach)}, against ${wait(c.against)} for ${
-    nameOf(approaches, c.against)}.`;
+/** The median waits of the two approaches. */
+export function timeSentence({ approaches: { agentic, standard } }: { approaches: Record<string, Figures> }): string {
+  return `The median wait was ${seconds(agentic!.medianSeconds)} for the agent, against ${seconds(standard!.medianSeconds)} for the single search.`;
 }
 
-export function describeScore(score: ResultQuestion["approaches"][string]): string {
+function describeTally({ right, mixed, wrong }: Tally): string {
+  return [right && `${right} right`, mixed && count(mixed, "contradicts itself", "contradict themselves"), wrong && `${wrong} wrong`]
+    .filter(Boolean).join(", ");
+}
+
+/** What each scoring made of an approach's runs, when they disagree on any of them. */
+export function disagreement({ marks: { keywords, reading_1: first, reading_2: second } }: QuestionFigures): string | undefined {
+  const [one, two] = [describeTally(first), describeTally(second)];
+  if (one === two && keywords.right === first.right) return undefined;
+  return `${one === two ? `Both readings: ${one}` : `First reading: ${one}. Second reading: ${two}`}. Keyword check: ${describeTally(keywords)}.`;
+}
+
+export function describeScore(score: Figures): string {
   return `right in ${score.correct} of ${score.answers} runs, ${seconds(score.medianSeconds)}, ${
     count(score.modelCalls, "model call", "model calls")}`;
 }
@@ -118,7 +135,7 @@ export interface ChartRow {
   href: string | undefined;
   label: string | undefined;
   /** `at` is a percentage of the time axis. */
-  marks: { approach: Approach; at: number; crossed: boolean; details: string }[];
+  marks: { approach: Approach; at: number; crossed: boolean; details: string; note: string | undefined }[];
 }
 
 /** Everything the chart shows for one question. `races` are the recorded questions, `end` the last second on the axis. */
@@ -131,7 +148,10 @@ export function chartRow(q: ResultQuestion, approaches: readonly Approach[], rac
     label: only && `Only ${nameOf(approaches, only.id)} was scored right in most runs`,
     marks: approaches.map((approach) => {
       const score = q.approaches[approach.id]!;
-      return { approach, at: (score.medianSeconds / end) * 100, crossed: !isRight(score), details: `${approach.name}: ${describeScore(score)}` };
+      return {
+        approach, at: (score.medianSeconds / end) * 100, crossed: !isRight(score),
+        details: `${approach.name}: ${describeScore(score)}`, note: disagreement(score),
+      };
     }),
   };
 }

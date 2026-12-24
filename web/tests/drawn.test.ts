@@ -32,6 +32,9 @@ after(async () => {
 const { WaitChart } = await vite.ssrLoadModule("/src/WaitChart.tsx") as typeof import("../src/WaitChart.tsx");
 const { NumbersTable } = await vite.ssrLoadModule("/src/NumbersTable.tsx") as typeof import("../src/NumbersTable.tsx");
 
+const { ScoreTable } = await vite.ssrLoadModule("/src/ScoreTable.tsx") as typeof import("../src/ScoreTable.tsx");
+const { ResultsView } = await vite.ssrLoadModule("/src/ResultsView.tsx") as typeof import("../src/ResultsView.tsx");
+
 const plain = (html: string) => html.replace(/<[^>]+>/g, "").replaceAll("&#x27;", "'").replaceAll("&amp;", "&");
 const chart = renderToStaticMarkup(createElement(WaitChart, { groups, approaches, races }));
 const table = renderToStaticMarkup(createElement(NumbersTable, { result, groups, approaches }));
@@ -91,4 +94,31 @@ test("the drawn table gives every question its own numbers", () => {
       const s = scores[a.id]!;
       return [a.name, `${s.correct} of ${s.answers}`, s.medianSeconds.toFixed(2), s.modelCalls.toFixed(1)];
     }), question);
+});
+
+test("the table shows a disagreement under the approach it is about", () => {
+  const line = table.split("<tbody>").find((html) => plain(html).startsWith(CASES.find((c) => c.id === "V03")!.text))!;
+  const [search, agent] = line.split('<th scope="row">').slice(1).map(plain);
+  assert.ok(!search!.includes("reading") && agent!.endsWith("Both readings: 3 wrong. Keyword check: 3 right."));
+});
+
+test("the score table has all five scorings, as python -m evals.readings prints them", () => {
+  const drawn = renderToStaticMarkup(createElement(ScoreTable, { scorings: result.scorings, approaches }));
+  const lines = [...drawn.matchAll(/<tr>(<th scope="row">.*?)<\/tr>/g)].map((m) =>
+    [...m[1]!.matchAll(/<t[hd][^>]*>(.*?)<\/t[hd]>/g)].map((cell) => plain(cell[1]!).replaceAll("\u2212", "-")));
+  assert.deepEqual(lines, [
+    ["Keyword check", "104", "99", "-4.0 (-11.1 to +2.4)"],
+    ["First reading, used here", "107", "89", "-14.3 (-24.6 to -5.6)"],
+    ["Second reading", "108", "91", "-13.5 (-23.8 to -4.8)"],
+    ["First reading", "113", "99", "-11.1 (-21.4 to -1.6)"],
+    ["Second reading", "116", "105", "-8.7 (-19.0 to +0.8)"],
+  ]);
+});
+
+test("the results open with the finding and say who scored the answers", () => {
+  const view = plain(renderToStaticMarkup(createElement(ResultsView, { data: read("results.json") as ResultsData, races, repo: "repo" })));
+  assert.ok(view.startsWith("On these 42 questions the agent got fewer right than one search, and took about twice as long"));
+  for (const words of ["A language model read", "No person marked all the answers", "a language model can be wrong too",
+    "wrong in most of its 3 runs, by the first reading, with answers that contradict themselves counted as wrong.",
+    "It passed 8 of the agent's answers and 0 of the single search's that both readings found wrong."]) assert.ok(view.includes(words), words);
 });

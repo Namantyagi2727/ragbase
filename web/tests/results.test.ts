@@ -1,96 +1,127 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { Comparison, RaceData, ResultsData } from "../src/data.ts";
+import type { Figures, RaceData, ResultsData, Scoring, Tally, Verdict } from "../src/data.ts";
 import { viewAt } from "../src/race.ts";
-import { chartRow, describeScore, differenceSentence, groupQuestions, headline, isRight, onlyRight, samenessSentence, timeSentence,
-  timeTicks } from "../src/results.ts";
+import { answer, chartRow, clearSentence, describeScore, disagreement, groupQuestions, isRight, onlyRight, scoringGroups, shownScoring, signed,
+  timeSentence, timesAsLong, timeTicks } from "../src/results.ts";
 import { CASES } from "./cases.ts";
 
 const read = (file: string) => JSON.parse(readFileSync(new URL(`../public/data/${file}`, import.meta.url), "utf8"));
 const { approaches, results } = read("results.json") as ResultsData;
 const result = results[0]!;
-const comparison = result.comparisons[0]!;
-const compared = (difference: number, low: number, high: number, verdict = "no clear difference"): Comparison =>
-  ({ ...comparison, difference, low, high, verdict });
-const sentence = (...c: Parameters<typeof compared>) => differenceSentence(compared(...c), approaches);
+const shown = result.scorings.find((s) => s.shown)!;
 
-test("the sentence gives the difference, its range and the verdict", () => {
-  assert.equal(sentence(-0.04, -0.111, 0.024), "The agent was right 4 percentage points less often than the single search, " +
-    "but the likely range runs from 11 points less to 2 points more, so there is no clear difference.");
-  assert.equal(sentence(0.01, -0.02, 0.05), "The agent was right 1 percentage point more often than the single search, " +
-    "but the likely range runs from 2 points less to 5 points more, so there is no clear difference.");
-  assert.equal(sentence(0, -0.03, 0.03), "The agent was right as often as the single search, " +
-    "and the likely range runs from 3 points less to 3 points more, so there is no clear difference.");
-  assert.equal(sentence(0, 0, 0), "The agent was right as often as the single search, " +
-    "and the likely range runs from no difference to no difference, so there is no clear difference.");
+const verdict = (winner: string | null, wrong: string | null, right: string | null): Verdict =>
+  ({ winner, clearIfContradictionsWrong: wrong, clearIfContradictionsRight: right });
+const waits = (agentic: number, standard = 1): Record<string, Figures> => {
+  const figures = (medianSeconds: number) => ({ answers: 3, correct: 3, medianSeconds, modelCalls: 1 });
+  return { agentic: figures(agentic), standard: figures(standard) };
+};
+
+test("the sentence at the top of both views says what the data supports", () => {
+  assert.equal(answer(result, "On these 42 questions"),
+    "On these 42 questions the agent got fewer right than one search, and took about twice as long");
+  const { benchmark } = read("race.json") as RaceData;
+  assert.deepEqual([benchmark.verdict, benchmark.approaches, benchmark.questions], [result.verdict, result.approaches, result.questions.length]);
 });
 
-test("a verdict that names a winner is used as it stands", () => {
-  const lost = compared(-0.09, -0.15, -0.004, "Single search was right more often");
-  assert.equal(differenceSentence(lost, approaches), "The agent was right 9 percentage points less often than the single search, " +
-    "and the likely range runs from 15 points less to 0.4 points less, so the single search was right more often.");
-  assert.equal(headline(lost, 42), "The single search was right more often");
-  assert.match(sentence(0.12, 0.03, 0.2, "Agent was right more often"), /from 3 points more to 20 points more, so the agent was right more often\.$/);
+test("the sentence at the top names whoever the verdict names, or nobody", () => {
+  const say = (winner: string | null, agent: number) => answer({ verdict: verdict(winner, winner, winner), approaches: waits(agent) }, "Here");
+  assert.equal(say("standard", 3), "Here the agent got fewer right than one search, and took about 3 times as long");
+  assert.equal(say("agentic", 1), "Here the agent got more right than one search, and took about as long");
+  assert.equal(say(null, 2.17), "Here there was no clear difference in right answers, and the agent took about twice as long");
+});
+
+test("the next sentence says how far that depends on answers that contradict themselves", () => {
+  assert.equal(clearSentence(result.verdict), "If answers that contradict themselves count as wrong, both readings show a clear gap. " +
+    "If they count as right, the gap isn't clear.");
+  assert.equal(clearSentence(verdict("agentic", null, "agentic")), "If answers that contradict themselves count as right, both readings show a clear gap. " +
+    "If they count as wrong, the gap isn't clear.");
+  assert.equal(clearSentence(verdict("standard", "standard", "standard")),
+    "However answers that contradict themselves are counted, both readings show a clear gap.");
+  assert.equal(clearSentence(verdict(null, null, null)),
+    "However answers that contradict themselves are counted, the two readings don't both show a clear gap.");
+  for (const split of [verdict(null, "standard", "agentic"), verdict(null, "standard", null)])
+    assert.equal(clearSentence(split), "The readings point different ways, depending on how answers that contradict themselves are counted.");
+});
+
+test("the time ratio reads as plain words", () => {
+  assert.deepEqual([2.17, 1.96, 3.1, 2.4, 1.5, 1.2, 1.04, 0.97].map(timesAsLong), ["about twice as long", "about twice as long",
+    "about 3 times as long", "about 2.5 times as long", "about 1.5 times as long", "about 1.2 times as long", "about as long", "about as long"]);
 });
 
 test("the time sentence gives both medians, whichever is longer", () => {
-  assert.equal(timeSentence(comparison, result, approaches),
-    `The median wait was ${result.approaches.agentic!.medianSeconds.toFixed(2)}\u00a0s for the agent, against ${
-      result.approaches.standard!.medianSeconds.toFixed(2)}\u00a0s for the single search.`);
-  const { agentic, standard } = result.approaches;
-  const swapped = { ...result, approaches: { agentic: { ...agentic!, medianSeconds: 0.5 }, standard: { ...standard!, medianSeconds: 2 } } };
-  assert.equal(timeSentence(comparison, swapped, approaches), "The median wait was 0.50\u00a0s for the agent, against 2.00\u00a0s for the single search.");
+  assert.equal(timeSentence(result), "The median wait was 1.82\u00a0s for the agent, against 0.82\u00a0s for the single search.");
+  assert.equal(timeSentence({ approaches: waits(0.5, 2) }), "The median wait was 0.50\u00a0s for the agent, against 2.00\u00a0s for the single search.");
 });
 
-test("the headline counts the questions where both came out the same", () => {
-  assert.equal(headline(comparison, result.questions.length),
-    `The two came out the same on ${comparison.same} of ${result.questions.length} questions`);
+test("a difference keeps its sign, and one that rounds to nothing has none", () => {
+  assert.deepEqual([-0.135, 0.008, 0, -0.0001].map(signed), ["\u221213.5", "+0.8", "0.0", "0.0"]);
 });
 
-test("the line under the headline says what the same means", () => {
-  assert.equal(samenessSentence(result, comparison),
-    "Both were scored right in most of 3 runs on 33 of them, and neither was on the other 6.");
-  const [right, wrong] = [true, false].map((want) => result.questions.filter((q) => approaches.every((a) => isRight(q.approaches[a.id]!) === want)).length);
-  assert.equal(right! + wrong!, comparison.same);
+test("the scores come with the keyword check first, and one of them is named as the page's own", () => {
+  assert.deepEqual(scoringGroups(result.scorings).map((g) => [g.count, g.rows.map((r) => r.name)]), [
+    [null, ["Keyword check"]], ["wrong", ["First reading", "Second reading"]], ["right", ["First reading", "Second reading"]]]);
+  assert.equal(result.scorings.filter((s) => s.shown).length, 1);
+  assert.equal(shownScoring(result.scorings), "the first reading, with answers that contradict themselves counted as wrong");
+  assert.equal(shownScoring([{ ...shown, scoredBy: "keywords", contradictionsCount: null } as Scoring]), "the keyword check");
 });
 
-test("the line under the headline follows the repeats, and goes when the headline names a winner", () => {
-  const score = (answers: number, correct: number) => ({ answers, correct, medianSeconds: 1, modelCalls: 1 });
-  const run = (repeats: number, pairs: [number, number][]) => ({ ...result, repeats, questions: pairs.map(([agentic, standard], i) =>
-    ({ id: `${i}`, category: "", question: "", approaches: { agentic: score(repeats, agentic), standard: score(repeats, standard) } })) });
-  // Half of four runs is not most of them.
-  assert.equal(samenessSentence(run(4, [[4, 3], [2, 2], [1, 0], [4, 2]]), comparison),
-    "Both were scored right in most of 4 runs on 1 of them, and neither was on the other 2.");
-  assert.equal(samenessSentence(run(1, [[1, 1], [1, 1], [0, 0], [1, 0]]), comparison),
-    "Both were scored right on 2 of them, and neither was on the other 1.");
-  assert.equal(samenessSentence(result, compared(-0.09, -0.15, -0.01, "Single search was right more often")), undefined);
+test("every total and every question follows the scoring the page names", () => {
+  assert.deepEqual([shown.scoredBy, shown.contradictionsCount], ["reading_1", "wrong"]);
+  for (const a of approaches) {
+    assert.equal(result.approaches[a.id]!.correct, shown.right[a.id]);
+    for (const q of result.questions) assert.equal(q.approaches[a.id]!.correct, q.approaches[a.id]!.marks.reading_1.right, q.id);
+    for (const s of result.scorings) {
+      const total = result.questions.reduce((n, q) => {
+        const tally = q.approaches[a.id]!.marks[s.scoredBy];
+        return n + tally.right + (s.contradictionsCount === "right" ? tally.mixed : 0);
+      }, 0);
+      assert.equal(total, s.right[a.id], `${s.scoredBy} ${s.contradictionsCount} ${a.id}`);
+    }
+  }
 });
 
-test("only the questions that split the two get a label, and they match the comparison", () => {
+test("a row says so when the scorings disagree, and only then", () => {
+  const tally = (right: number, mixed: number, wrong: number): Tally => ({ right, mixed, wrong });
+  const say = (keywords: Tally, reading_1: Tally, reading_2: Tally) =>
+    disagreement({ answers: 3, correct: reading_1.right, medianSeconds: 1, modelCalls: 1, marks: { keywords, reading_1, reading_2 } });
+  assert.equal(say(tally(3, 0, 0), tally(3, 0, 0), tally(3, 0, 0)), undefined);
+  assert.equal(say(tally(0, 0, 3), tally(0, 2, 1), tally(0, 2, 1)), undefined);
+  assert.equal(say(tally(3, 0, 0), tally(1, 0, 2), tally(1, 0, 2)), "Both readings: 1 right, 2 wrong. Keyword check: 3 right.");
+  assert.equal(say(tally(2, 0, 1), tally(1, 1, 1), tally(1, 2, 0)),
+    "First reading: 1 right, 1 contradicts itself, 1 wrong. Second reading: 1 right, 2 contradict themselves. Keyword check: 2 right, 1 wrong.");
+  assert.equal(say(tally(0, 0, 3), tally(0, 0, 3), tally(0, 3, 0)),
+    "First reading: 3 wrong. Second reading: 3 contradict themselves. Keyword check: 3 wrong.");
+});
+
+test("only a question that one approach alone got right gets a label", () => {
   const only = result.questions.map((q) => onlyRight(q, approaches)?.id).filter(Boolean);
-  const { onlyApproachCorrect, onlyAgainstCorrect } = comparison as Comparison & Record<string, number>;
-  assert.equal(only.filter((id) => id === comparison.approach).length, onlyApproachCorrect);
-  assert.equal(only.filter((id) => id === comparison.against).length, onlyAgainstCorrect);
+  assert.deepEqual(only, Array(8).fill("standard"));
+  for (const q of result.questions) {
+    const right = approaches.filter((a) => isRight(q.approaches[a.id]!));
+    assert.equal(onlyRight(q, approaches)?.id, right.length === 1 ? right[0]!.id : undefined, q.id);
+  }
 });
 
-test("groups keep every question and run from the biggest difference in correct answers to the smallest", () => {
+test("groups keep every question and run from the biggest difference in right answers to the smallest", () => {
   const groups = groupQuestions(result, approaches);
   assert.equal(groups.flatMap((g) => g.questions).length, result.questions.length);
   for (const a of approaches)
     assert.equal(groups.reduce((n, g) => n + g.totals[a.id]!.correct, 0), result.approaches[a.id]!.correct);
-  const gaps = groups.map((g) => Math.abs(g.totals[comparison.approach]!.correct - g.totals[comparison.against]!.correct));
+  const gaps = groups.map((g) => Math.abs(g.totals.agentic!.correct - g.totals.standard!.correct));
   assert.deepEqual(gaps, gaps.toSorted((a, b) => b - a));
   for (const g of groups) assert.notEqual(g.name, g.category.replaceAll("_", " "), `${g.category} needs a plain name`);
 });
 
 const races = (read("race.json") as RaceData).questions.map((q) => q.id);
 
-test("the rows written out by hand show their own question, race, label and crosses", () => {
+test("the rows written out by hand show their own question, race, label, crosses and disagreements", () => {
   for (const c of CASES) {
     const row = chartRow(result.questions.find((q) => q.id === c.id)!, approaches, races, 8);
-    assert.deepEqual([row.text, row.href, row.label, row.marks.filter((m) => m.crossed).map((m) => m.approach.id)],
-      [c.text, c.href, c.label, c.crossed], c.id);
+    assert.deepEqual([row.text, row.href, row.label, row.marks.filter((m) => m.crossed).map((m) => m.approach.id), row.marks.map((m) => m.note)],
+      [c.text, c.href, c.label, c.crossed, c.notes], c.id);
   }
 });
 
@@ -120,6 +151,7 @@ test("a row's details say how many runs were right", () => {
 
 test("an address opens the results, one race, or the first race", () => {
   assert.deepEqual(viewAt("#results"), { results: true, question: undefined });
+  assert.deepEqual(viewAt("#scores"), { results: true, question: undefined });
   assert.deepEqual(viewAt("#race-V02"), { results: false, question: "V02" });
   assert.deepEqual(viewAt(""), { results: false, question: undefined });
 });

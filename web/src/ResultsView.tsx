@@ -1,52 +1,76 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ResultsData } from "./data.ts";
-import { differenceSentence, groupQuestions, headline, samenessSentence, timeSentence } from "./results.ts";
+import { answer, clearSentence, groupQuestions, shownScoring, timeSentence } from "./results.ts";
 import { NumbersTable } from "./NumbersTable.tsx";
+import { ScoreTable } from "./ScoreTable.tsx";
 import { WaitChart } from "./WaitChart.tsx";
 
 interface Props { data: ResultsData; races: string[]; repo: string }
 
 export function ResultsView({ data, races, repo }: Props) {
   const [table, setTable] = useState(false);
+  const scores = useRef<HTMLElement>(null);
   const { approaches } = data;
   const result = data.results[0]!;
-  const comparison = result.comparisons[0]!;
   const groups = groupQuestions(result, approaches);
   const sizes = groups.map((g) => g.questions.length);
+  const scoring = shownScoring(result.scorings);
+  const passed = result.keywordsPassedWrong;
+  // The browser can't find the scores by itself when the page opens there, because they aren't drawn yet.
+  useEffect(() => { if (location.hash === "#scores") scores.current?.scrollIntoView(); }, []);
   return (
     <>
       <div className="intro finding">
-        <h1>{headline(comparison, result.questions.length)}</h1>
+        <h1>{answer(result, `On these ${result.questions.length} questions`)}</h1>
         <p className="result">
-          {samenessSentence(result, comparison)} {differenceSentence(comparison, approaches)}{" "}
-          {timeSentence(comparison, result, approaches)}
+          A language model read the answers twice to score them. {clearSentence(result.verdict)} {timeSentence(result)}{" "}
+          <a href="#scores" className="whole">See all scores</a>
         </p>
       </div>
       <div className="reading">
-        {table ? <p>Each approach answered every question {result.repeats} times.</p> : (
-          <p>
-            Each row is one question, and further right is a longer wait. Groups where right answers differ most come first.
-            A crossed-out mark was wrong in most of its {result.repeats} runs. Point to a row or tap it for details.
-            {races.length > 0 && " Underlined questions open their race."}
-          </p>
-        )}
+        <p>
+          {table ? `Each approach answered every question ${result.repeats} times. Right means right by ${scoring}.` : (
+            <>
+              Each row is one question, and further right is a longer wait. Groups where right answers differ most come first.
+              A crossed-out mark was wrong in most of its {result.repeats} runs, by {scoring}. Point to a row or tap it for
+              details.
+              {races.length > 0 && " Underlined questions open their race."}
+            </>
+          )}
+        </p>
         <button type="button" onClick={() => setTable(!table)}>{table ? "Show the chart" : "Show the numbers as a table"}</button>
       </div>
       {table ? <NumbersTable result={result} groups={groups} approaches={approaches} />
         : <WaitChart groups={groups} approaches={approaches} races={races} />}
+      <section id="scores" className="about scoring" ref={scores} tabIndex={-1} aria-labelledby="scores-title">
+        <h2 id="scores-title">How the answers were scored</h2>
+        <p>
+          A language model read each different answer against the documents, twice, in separate readings. It wasn't told which
+          approach wrote an answer or how the keyword check had scored it. No person marked all the answers, and a language
+          model can be wrong too.
+        </p>
+        <p>
+          Some answers contradict themselves: the right answer is there, but so is something that conflicts with it or is
+          importantly false. The table counts them both ways. A gap is clear only when the likely ranges of both readings
+          leave out zero.
+        </p>
+        <ScoreTable scorings={result.scorings} approaches={approaches} />
+        <p>
+          The keyword check only looks for expected facts and known mistakes. It passed {passed.agentic} of the agent's answers
+          and {passed.standard} of the single search's that both readings found wrong. The likely range is a 95% range from
+          redrawing the questions at random. It doesn't cover scoring mistakes.
+        </p>
+        <p>
+          On GitHub you can read <a href={`${repo}/blob/main/${result.source}`}>every saved answer</a> and{" "}
+          <a href={`${repo}/blob/main/${result.readingsSource}`}>how each reading marked it</a>.
+        </p>
+      </section>
       <div className="about">
         <p>
-          Each mark is the median of {result.repeats} runs on one Mac with {result.model}. Answers were scored by matching key
-          facts, not read by a person, so one that contradicts itself can still count as right.
-        </p>
-        <p>
-          The likely range is a 95% range from redrawing the questions at random. It doesn't cover scoring mistakes.
-        </p>
-        <p>
-          The agent's main bug was found, fixed and tested again on these same questions, which may flatter it. The groups are
+          Each mark is the median of {result.repeats} runs on one Mac with {result.model}. The agent's main bug was found, fixed
+          and tested again on these same questions, which may flatter it. The groups are
           small, {Math.min(...sizes)} to {Math.max(...sizes)} questions each, so none of them shows a winner.
         </p>
-        <p><a href={`${repo}/blob/main/${result.source}`}>Read every saved answer on GitHub</a></p>
       </div>
     </>
   );

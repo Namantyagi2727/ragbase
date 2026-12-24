@@ -38,8 +38,8 @@
    "case_id": "C02",
    "title": "Conflicting documents",
    "why": "A later addendum changes the Handbook only for some employees.",
-   "observation": "Standard RAG says the Handbook limit is not specified, although the two-day limit was retrieved. The agent gives the correct two days with manager agreement, then adds an unnecessary hedge; its claim check did not confirm the claims.",
-   "takeaway": "The single search found the two-day rule but said the limit wasn't specified. The agent gave the right answer, then undercut it by calling the limit unclear."
+   "observation": "Standard RAG says the Handbook limit is not specified, although the two-day limit was retrieved. The agent gives the correct two days with manager agreement, then contradicts itself by calling the limit unclear; its claim check did not confirm the claims.",
+   "takeaway": "The single search found the two-day rule but said the limit wasn't specified. The agent said two days, which is right, then called the limit unclear, so its answer contradicts itself."
   },
   {
    "case_id": "R01",
@@ -81,7 +81,7 @@
    "title": "A two-step question",
    "why": "Two conditions from the same addendum must both be applied.",
    "observation": "Standard RAG answers no and explains the country restriction. The agent reaches a hedged answer that it is 'unclear', and its text begins with an artefact ('I'll provide a revised answer') from the refinement round.",
-   "takeaway": "The answer is no, and the single search said so, but it points to the wrong passage for the rule it quotes. The agent hedged, and left a stray line about revising its answer in the text."
+   "takeaway": "The answer is no. The single search said so, but it points to the wrong passage for the rule, and its last sentence muddles the answer. The agent called it unclear before leaning towards no, and left a stray line about revising its answer in the text."
   }
  ],
  "observations_reviewed_against": "the human-reviewed reference answers (labels 1.3)"

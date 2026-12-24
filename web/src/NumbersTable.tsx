@@ -1,23 +1,27 @@
 import { Fragment } from "react";
-import type { Approach, Figures, Result } from "./data.ts";
-import type { Group } from "./results.ts";
+import type { Approach, Figures, QuestionFigures, Result } from "./data.ts";
+import { disagreement, type Group } from "./results.ts";
 
 interface Props { result: Result; groups: Group[]; approaches: Approach[] }
 
 /** Everything the chart shows, as numbers. One line per approach, so another approach needs no new columns. */
 export function NumbersTable({ result, groups, approaches }: Props) {
-  const lines = (question: string, scores: Record<string, Figures>) => (
+  const lines = (question: string, scores: Record<string, Figures | QuestionFigures>) => (
     <tbody key={question}>
       <tr className="question-line"><th scope="rowgroup" colSpan={4}>{question}</th></tr>
       {approaches.map((a) => {
         const score = scores[a.id]!;
+        const note = "marks" in score && disagreement(score);
         return (
-          <tr key={a.id}>
-            <th scope="row">{a.name}</th>
-            <td>{score.correct} of {score.answers}</td>
-            <td>{score.medianSeconds.toFixed(2)}</td>
-            <td>{score.modelCalls.toFixed(1)}</td>
-          </tr>
+          <Fragment key={a.id}>
+            <tr>
+              <th scope="row">{a.name}</th>
+              <td>{score.correct} of {score.answers}</td>
+              <td>{score.medianSeconds.toFixed(2)}</td>
+              <td>{score.modelCalls.toFixed(1)}</td>
+            </tr>
+            {note && <tr className="note"><td colSpan={4}>{note}</td></tr>}
+          </Fragment>
         );
       })}
     </tbody>

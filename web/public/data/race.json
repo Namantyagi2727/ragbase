@@ -6,29 +6,30 @@
   "machine": "one Apple Silicon Mac"
  },
  "benchmark": {
+  "questions": 42,
   "source": "evals/published/2026-10-15_llama3.2-3b.json",
   "date": "2026-10-15",
   "model": "llama3.2",
-  "questions": 42,
   "repeats": 3,
-  "same": 39,
-  "onlyAgentCorrect": 1,
-  "onlySearchCorrect": 2,
   "approaches": {
    "standard": {
     "answers": 126,
-    "correct": 104,
+    "correct": 107,
     "medianSeconds": 0.817,
     "modelCalls": 1.0
    },
    "agentic": {
     "answers": 126,
-    "correct": 99,
+    "correct": 89,
     "medianSeconds": 1.824,
     "modelCalls": 3.4
    }
   },
-  "verdict": "no clear difference"
+  "verdict": {
+   "winner": "standard",
+   "clearIfContradictionsWrong": "standard",
+   "clearIfContradictionsRight": null
+  }
  },
  "approaches": [
   {
@@ -494,7 +495,7 @@
    "title": "A two-step question",
    "question": "Can an employee who has completed probation work remotely three days a week from another country without asking anyone?",
    "checkedAnswer": "No. Three days a week is allowed after probation, but working from another country needs People Team approval at least 30 days in advance.",
-   "takeaway": "The answer is no, and the single search said so, but it points to the wrong passage for the rule it quotes. The agent hedged, and left a stray line about revising its answer in the text.",
+   "takeaway": "The answer is no. The single search said so, but it points to the wrong passage for the rule, and its last sentence muddles the answer. The agent called it unclear before leaning towards no, and left a stray line about revising its answer in the text.",
    "runs": {
     "standard": {
      "seconds": 1.5,
@@ -676,7 +677,7 @@
    "title": "Conflicting documents",
    "question": "How many days per week can an employee who is still in probation work remotely?",
    "checkedAnswer": "Two days per week with the manager's agreement: the addendum keeps the Handbook limit for employees in probation.",
-   "takeaway": "The single search found the two-day rule but said the limit wasn't specified. The agent gave the right answer, then undercut it by calling the limit unclear.",
+   "takeaway": "The single search found the two-day rule but said the limit wasn't specified. The agent said two days, which is right, then called the limit unclear, so its answer contradicts itself.",
    "runs": {
     "standard": {
      "seconds": 1.75,

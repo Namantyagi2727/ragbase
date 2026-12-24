@@ -8,12 +8,14 @@ import re
 
 import pytest
 
+from evals import readings as rd
 from scripts import export_benchmark_results, export_web_data
 
 DATA = export_web_data.build()
 RESULTS = export_web_data.build_results()
 RECORDED = {q["case_id"]: q for q in json.loads((export_web_data.DATA / "recorded_runs.json").read_text())["questions"]}
-SAVED = json.loads(export_web_data.BENCHMARK.read_text())
+SAVED = json.loads(rd.ANSWERS.read_text())
+READINGS = json.loads(rd.READINGS.read_text())
 
 
 def _squash(text: str) -> str:
@@ -54,7 +56,7 @@ def test_check_passes_on_fresh_files_and_fails_on_a_stale_or_missing_one(tmp_pat
 
     assert run() == 0 and run("--check") == 0
     results = tmp_path / "results.json"
-    results.write_text(results.read_text().replace('"correct": 104', '"correct": 105'))
+    results.write_text(results.read_text().replace('"correct": 107', '"correct": 108'))
     stale = results.read_text()
     assert run("--check") == 1
     assert "results.json" in capsys.readouterr().err
@@ -213,13 +215,14 @@ def test_sentence_splitting(text, expected):
     assert export_web_data.split_sentences(text) == expected
 
 
-def test_benchmark_figures_match_the_published_evaluation():
+def test_benchmark_figures_match_the_first_reading():
     b = DATA["benchmark"]
-    assert (b["questions"], b["repeats"], b["same"], b["onlyAgentCorrect"], b["onlySearchCorrect"]) == (42, 3, 39, 1, 2)
-    assert b["verdict"] == "no clear difference"
+    assert (b["questions"], b["repeats"]) == (42, 3)
+    assert b["verdict"] == {"winner": "standard", "clearIfContradictionsWrong": "standard",
+                            "clearIfContradictionsRight": None}
     assert b["approaches"] == {
-        "standard": {"answers": 126, "correct": 104, "medianSeconds": 0.817, "modelCalls": 1.0},
-        "agentic": {"answers": 126, "correct": 99, "medianSeconds": 1.824, "modelCalls": 3.4}}
+        "standard": {"answers": 126, "correct": 107, "medianSeconds": 0.817, "modelCalls": 1.0},
+        "agentic": {"answers": 126, "correct": 89, "medianSeconds": 1.824, "modelCalls": 3.4}}
 
 
 def test_saved_benchmark_names_its_model_and_scoring():
@@ -229,10 +232,8 @@ def test_saved_benchmark_names_its_model_and_scoring():
 
 def test_results_agree_with_the_race_page_and_with_their_own_questions():
     result, benchmark = RESULTS["results"][0], DATA["benchmark"]
-    comparison = result["comparisons"][0]
+    assert result["verdict"] == benchmark["verdict"]
     assert result["approaches"] == benchmark["approaches"] and len(result["questions"]) == benchmark["questions"]
-    assert (comparison["same"], comparison["onlyApproachCorrect"], comparison["onlyAgainstCorrect"]) == (
-        benchmark["same"], benchmark["onlyAgentCorrect"], benchmark["onlySearchCorrect"])
     for mode, total in result["approaches"].items():
         assert sum(q["approaches"][mode]["correct"] for q in result["questions"]) == total["correct"]
         assert all(q["approaches"][mode]["answers"] == result["repeats"] for q in result["questions"])
@@ -248,39 +249,113 @@ def test_every_question_keeps_its_own_text_and_category():
     assert len({q["question"] for q in questions}) == len(questions) == 42
 
 
-def test_the_benchmark_shows_no_clear_difference():
-    comparison = RESULTS["results"][0]["comparisons"][0]
-    assert (comparison["low"], comparison["high"]) == (-0.111, 0.024)
-    assert comparison["difference"] == round((99 - 104) / 126, 3)
-    assert comparison["low"] < comparison["difference"] < comparison["high"]
-    assert comparison["low"] < 0 < comparison["high"] and comparison["verdict"] == "no clear difference"
+def test_the_scorings_are_the_published_ones():
+    """All five come from evals.readings, and the page's own is the first reading with contradictions wrong."""
+    scorings = RESULTS["results"][0]["scorings"]
+    counts = {None: None, "right": True, "wrong": False}
+    assert [(s["scoredBy"], counts[s["contradictionsCount"]], s["right"], s["difference"], s["low"], s["high"])
+            for s in scorings] == [(s["scored_by"], s["mixed_counts"], s["right"], round(s["difference"], 3), s["low"],
+                                    s["high"]) for s in rd.summary()]
+    assert [(s["scoredBy"], s["contradictionsCount"]) for s in scorings if s["shown"]] == [("reading_1", "wrong")]
 
 
-@pytest.mark.parametrize(("low", "high", "expected"), [
-    (-0.1, 0.1, "no clear difference"), (0.0, 0.2, "no clear difference"), (-0.2, 0.0, "no clear difference"),
-    (0.01, 0.2, "Agent was right more often"), (-0.2, -0.01, "Single search was right more often"),
+def _marks(case_id: str, mode: str) -> list[tuple[str, str, bool]]:
+    """Read straight from the two files: each run's marks in both readings, and the keyword check's."""
+    keywords = {a["repeat"]: a["correct"] for a in SAVED["answers"] if (a["case_id"], a["mode"]) == (case_id, mode)}
+    return [(a["reading_1"]["mark"], a["reading_2"]["mark"], keywords[run["repeat"]])
+            for a in READINGS["answers"] if a["case_id"] == case_id for run in a["runs"] if run["mode"] == mode]
+
+
+def test_every_question_shows_its_own_marks():
+    for q in RESULTS["results"][0]["questions"]:
+        for mode, shown in q["approaches"].items():
+            first, second, keywords = zip(*_marks(q["id"], mode), strict=True)
+            assert shown["correct"] == first.count("right")
+            for reading, marks in (("reading_1", first), ("reading_2", second)):
+                assert shown["marks"][reading] == {m: marks.count(m) for m in ("right", "mixed", "wrong")}
+            assert shown["marks"]["keywords"] == {"right": keywords.count(True), "mixed": 0,
+                                                  "wrong": keywords.count(False)}
+            # The page compares counts, so equal counts must mean equal marks.
+            assert first == second or shown["marks"]["reading_1"] != shown["marks"]["reading_2"]
+            assert [m == "right" for m in first] == list(keywords) or first.count("right") != keywords.count(True)
+
+
+def test_the_keyword_check_passed_eight_agent_answers_that_both_readings_found_wrong():
+    passed = {mode: sum(_marks(q["id"], mode).count(("wrong", "wrong", True)) for q in RESULTS["results"][0]["questions"])
+              for mode in ("standard", "agentic")}
+    assert RESULTS["results"][0]["keywordsPassedWrong"] == passed == {"standard": 0, "agentic": 8}
+
+
+def _scorings(wrong: list[tuple[float, float]], right: list[tuple[float, float]]) -> list[dict]:
+    """Made-up ranges for both readings, with contradictions counted as wrong and then as right."""
+    return [{"scored_by": "keywords", "mixed_counts": None, "difference": 0.5, "low": 0.4, "high": 0.6},
+            *({"scored_by": reading, "mixed_counts": mixed, "difference": (low + high) / 2, "low": low, "high": high}
+              for mixed, ranges in ((False, wrong), (True, right))
+              for reading, (low, high) in zip(rd.READING_IDS, ranges, strict=True))]
+
+
+FEWER, UNCLEAR_FEWER, TOUCHES = (-0.2, -0.05), (-0.2, 0.05), (-0.2, 0.0)
+MORE, UNCLEAR_MORE = (0.05, 0.2), (-0.05, 0.2)
+
+
+@pytest.mark.parametrize(("wrong", "right", "winner", "if_wrong", "if_right"), [
+    ([FEWER, FEWER], [FEWER, FEWER], "standard", "standard", "standard"),
+    ([MORE, MORE], [MORE, MORE], "agentic", "agentic", "agentic"),
+    ([FEWER, FEWER], [FEWER, UNCLEAR_FEWER], "standard", "standard", None),  # as published
+    ([UNCLEAR_MORE, MORE], [MORE, MORE], "agentic", None, "agentic"),
+    ([FEWER, UNCLEAR_FEWER], [UNCLEAR_FEWER, FEWER], None, None, None),  # one reading is never enough
+    ([FEWER, TOUCHES], [FEWER, TOUCHES], None, None, None),  # a range that reaches zero is not clear
+    ([FEWER, MORE], [FEWER, MORE], None, None, None),
+    ([FEWER, FEWER], [MORE, MORE], None, "standard", "agentic"),
+    ([FEWER, FEWER], [UNCLEAR_FEWER, UNCLEAR_MORE], None, "standard", None),  # one reading points the other way
+    ([(0.0, 0.0)] * 2, [(0.0, 0.0)] * 2, None, None, None),
 ])
-def test_a_winner_is_named_only_when_the_range_leaves_out_zero(low, high, expected):
-    assert export_web_data.verdict(low, high, "Agent", "Single search") == expected
+def test_a_winner_needs_a_clear_gap_in_both_readings(wrong, right, winner, if_wrong, if_right):
+    assert export_web_data.verdict(_scorings(wrong, right)) == {
+        "winner": winner, "clearIfContradictionsWrong": if_wrong, "clearIfContradictionsRight": if_right}
+
+
+def test_a_verdict_without_both_readings_stops_the_export():
+    with pytest.raises(ValueError, match="needs both readings"):
+        export_web_data.verdict(_scorings([FEWER, FEWER], [FEWER, FEWER])[:-1])
 
 
 def test_the_range_repeats_exactly_and_is_a_point_when_every_question_agrees():
     differences = [1.0, 0.0, -1 / 3, 0.0, 2 / 3]
-    assert export_web_data.difference_range(differences) == export_web_data.difference_range(differences)
-    assert export_web_data.difference_range([0.5] * 10) == (0.5, 0.5)
+    assert rd.difference_range(differences) == rd.difference_range(differences)
+    assert rd.difference_range([0.5] * 10) == (0.5, 0.5)
 
 
 def test_the_range_covers_95_percent():
     # Half ones, half zeros, 100 times: the mean is 0.5 give or take 0.05, so 95% is 1.96 times that each way.
     # A 90% range would be 0.418 to 0.582.
-    assert export_web_data.difference_range([0.0, 1.0] * 50) == pytest.approx((0.402, 0.598), abs=0.005)
+    assert rd.difference_range([0.0, 1.0] * 50) == pytest.approx((0.402, 0.598), abs=0.005)
 
 
-def test_a_missing_benchmark_answer_stops_the_export():
+def test_an_answer_without_a_mark_or_a_mark_without_an_answer_stops_the_export():
     saved = copy.deepcopy(SAVED)
     saved["answers"].remove(next(a for a in saved["answers"] if a["mode"] == "agentic"))
-    with pytest.raises(ValueError, match="one answer per approach and repeat"):
-        export_web_data.build_result(saved, "test")
+    with pytest.raises(ValueError, match="mark every answer once"):
+        export_web_data.build_result(saved, READINGS, [])
+    with pytest.raises(ValueError, match="mark every answer once"):
+        export_web_data.build_result(SAVED, {**READINGS, "answers": READINGS["answers"][1:]}, [])
+
+
+def test_a_question_with_a_missing_repeat_stops_the_export():
+    def kept(answer: dict) -> bool:
+        return (answer["case_id"], answer["mode"], answer["repeat"]) != ("C02", "agentic", 1)
+    readings = {**READINGS, "answers": [
+        {**a, "runs": runs} for a in READINGS["answers"]
+        if (runs := [r for r in a["runs"] if kept({"case_id": a["case_id"], **r})])]}
+    with pytest.raises(ValueError, match="C02 does not have one answer per approach and repeat"):
+        export_web_data.build_result({**SAVED, "answers": [a for a in SAVED["answers"] if kept(a)]}, readings, [])
+
+
+def test_scorings_of_other_answers_stop_the_export():
+    scorings = copy.deepcopy(rd.summary())
+    next(s for s in scorings if (s["scored_by"], s["mixed_counts"]) == export_web_data.SHOWN)["right"]["agentic"] += 1
+    with pytest.raises(ValueError, match="do not belong to these answers"):
+        export_web_data.build_result(SAVED, READINGS, scorings)
 
 
 def test_a_failed_response_is_saved_with_its_error_and_counts_as_wrong(tmp_path):
@@ -301,6 +376,11 @@ def test_a_failed_response_is_saved_with_its_error_and_counts_as_wrong(tmp_path)
     assert (failed["seconds"], failed["model_calls"], failed["searches"]) == (9.5, 1, 1)
     assert "error" not in answered and answered["correct"]
 
-    result = export_web_data.build_result(saved, "test")
+
+    def marked(mode: str, mark: str) -> dict:
+        return {"case_id": "F01", "runs": [{"mode": mode, "repeat": 1}], **{r: {"mark": mark} for r in rd.READING_IDS}}
+    readings = {**READINGS, "answers": [marked("standard", "wrong"), marked("agentic", "right")]}
+    scorings = [{**s, "right": {"standard": 0, "agentic": 1}} for s in rd.summary()]
+    result = export_web_data.build_result(saved, readings, scorings)
     assert result["approaches"]["standard"] == {"answers": 1, "correct": 0, "medianSeconds": 9.5, "modelCalls": 1.0}
-    assert result["comparisons"][0]["onlyApproachCorrect"] == 1
+    assert result["approaches"]["agentic"]["correct"] == 1
