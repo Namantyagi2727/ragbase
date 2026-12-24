@@ -16,18 +16,34 @@ your machine with [Ollama](https://ollama.com) by default.
 
 ## Two ways to see it
 
-| | Public showcase | Full local app |
+| | Web page | Full local app |
 |---|---|---|
-| Where | **https://ragbase-showcase.streamlit.app/** | Your machine (`streamlit run app.py`) |
-| Answers | **Recorded runs** of the real pipeline, replayed with provenance. **No live model inference** | Live answers from your local Ollama model |
-| Documents | A curated synthetic corpus (fictional company) | Your own uploads, indexed per session |
-| Questions | Ten curated questions; no free-text input | Anything you ask |
+| Where | **https://namantyagi2727.github.io/ragbase/** | Your machine (`streamlit run app.py`) |
+| Answers | **Recorded runs** of the real pipeline, replayed at their recorded speed. **No live model** | Live answers from your local Ollama model |
+| Documents | A made-up company's documents | Your own uploads, indexed per session |
+| Questions | Ten recorded questions; no free-text input | Anything you ask |
 
-The showcase exists so anyone can inspect real outputs — citations, agent
-traces, verification results and known failures — without installing
-anything. To try your own documents and questions, run it locally.
+The page shows a single search (Standard RAG) and the agent (Agentic RAG)
+answering the same question. Every sentence with a citation opens the source
+page it points to. A second view charts all 42 benchmark questions: how long
+each approach took, and how its answers were scored. You need to install nothing
+to use it. To try your own
+documents and questions, run the app locally.
 
-![Public showcase: recorded Standard and Agentic answers side by side](docs/images/showcase-compare.png)
+To run the page on your machine (Node 23.6 or newer):
+
+```bash
+cd web && npm ci && npm run dev
+```
+
+Its data files in `web/public/data/` are made from the recorded runs and the
+saved benchmark answers by `python scripts/export_web_data.py`.
+
+The page replaces the earlier [Streamlit showcase](https://ragbase-showcase.streamlit.app/)
+as the public demo. The showcase replays the same recordings, with agent
+traces and verification results.
+
+![Streamlit showcase: recorded Standard and Agentic answers side by side](docs/images/showcase-compare.png)
 
 ## Engineering highlights
 
@@ -45,8 +61,8 @@ anything. To try your own documents and questions, run it locally.
   original code, Standard RAG and Agentic RAG, with versioned labels and
   scoring ([results](#evaluation), [full evaluation](docs/EVALUATION.md)).
 - **CI/CD** — linting, unit and integration tests on every pull request, a
-  manually triggered live-inference workflow, and a pinned deployment for
-  the public showcase.
+  manually triggered live-inference workflow, a GitHub Pages workflow for the
+  web page, and a pinned deployment for the Streamlit showcase.
 
 ## Features
 
@@ -108,7 +124,7 @@ Open http://localhost:8501, upload documents, click **Build Index**, choose
 downloads the embedding and reranking models from Hugging Face.
 
 `constraints.txt` pins every dependency version used in CI, so a fresh
-install matches what was tested. To preview the public showcase locally
+install matches what was tested. To preview the Streamlit showcase locally
 (only Streamlit needed): `pip install -r showcase/requirements.txt`, then
 `streamlit run showcase/streamlit_app.py`.
 
@@ -300,6 +316,7 @@ are in [docs/EVALUATION.md](docs/EVALUATION.md#reproducing).
 | Lint | `ruff check .` | none |
 | Unit tests | `pytest -m "not integration and not live"` — retrieval, citations, the agent graph, the verifier, the evaluation metrics and harness, tabular security, both Streamlit apps and the showcase restrictions | none; LLM calls use scripted fake models |
 | Integration | `pytest -m "integration and not live"` — retrieval and indexing with the real embedding and reranker models, session-isolated uploads | real embedding and reranker models; **no LLM** |
+| Web page | type check, tests and build of `web/` | none |
 
 No real LLM runs in automatic CI.
 
@@ -319,7 +336,9 @@ automatically when the service is unavailable:
 pytest -m live
 ```
 
-**Deployment** — the public showcase runs from the `showcase-deploy` branch on
+**Deployment** — the web page is built from `web/` and published to GitHub
+Pages by [`pages.yml`](.github/workflows/pages.yml). The Streamlit showcase
+runs from the `showcase-deploy` branch on
 Streamlit Community Cloud and redeploys automatically when that branch
 changes; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#updating-the-deployment).
 
@@ -336,7 +355,7 @@ changes; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#updating-the-deployment).
   content cannot load remote images or disguise links.
 - **No code execution** — spreadsheet questions use allowlisted operations.
 - **Uploads** — safe file names, size and count limits, per-session workspaces.
-- **Public showcase** — read-only, recorded runs, no inference or tabular
+- **Streamlit showcase** — read-only, recorded runs, no inference or tabular
   code loaded; details and residual risks in [DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Known limitations
@@ -369,8 +388,9 @@ citations.py            Evidence IDs, citation validation, abstention detection
 tabular.py              Allowlisted tabular Q&A
 llm/                    Ollama and Prism clients
 evals/                  Benchmark corpus, reviewed labels, harness, metrics, reports
-showcase/               Public showcase entry point, recorded runs, curated questions
-scripts/                Showcase recorder, Prism helpers
+web/                    Static web page that replays the recorded runs
+showcase/               Streamlit showcase entry point, recorded runs, curated questions
+scripts/                Showcase recorder, data exports, Prism helpers
 tests/                  Unit and integration tests
 docs/                   Architecture, evaluation, deployment, evaluation change log, Prism, demo, development log
 ```
@@ -380,7 +400,7 @@ docs/                   Architecture, evaluation, deployment, evaluation change 
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Diagrams of every component |
 | [docs/EVALUATION.md](docs/EVALUATION.md) | Evaluation protocol, metric definitions, full results and limitations |
 | [docs/DEMO.md](docs/DEMO.md) | A short guided walkthrough |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Showcase deployment, measurements, security checklist |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Web page and showcase deployment, measurements, security checklist |
 | [docs/EVALUATION_CHANGELOG.md](docs/EVALUATION_CHANGELOG.md) | Label, scoring and output versions |
 | [docs/PRISM.md](docs/PRISM.md) | Optional gateway backend and its privacy behaviour |
 | [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md) | Engineering log of each phase and decision |

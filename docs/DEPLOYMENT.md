@@ -1,6 +1,7 @@
 # Deployment and the public showcase
 
-RAGBase has two experiences, built from the same UI components and styling.
+RAGBase has two Streamlit experiences, built from the same UI components and
+styling. There is also a separate [static page](#static-page).
 
 | | Full local mode | Public showcase |
 |---|---|---|
@@ -221,6 +222,34 @@ showcase serves or imports differ, so the live app is current in behaviour
 and the deployment branch was intentionally not redeployed just to
 synchronise documentation. It is brought up to date the next time an
 approved change affects the showcase.
+
+The correction to the methodology wording in `ui/methodology.py` is such a
+change: once it is on `main`, the showcase's text differs until the branch is
+updated.
+
+## Static page
+
+The page in `web/` replays the ten recorded questions and charts the full
+benchmark. It is meant to replace
+the Streamlit showcase as the public demo, at
+https://namantyagi2727.github.io/ragbase/. It runs no model and needs no
+server or secrets.
+
+The workflow [`.github/workflows/pages.yml`](../.github/workflows/pages.yml)
+builds `web/` and deploys `web/dist` to GitHub Pages. It runs on pushes to
+`main` that change `web/` or the workflow itself, and can be started by hand.
+The address works only after the workflow is on `main`, GitHub Pages is turned
+on for the repository with GitHub Actions as its source, and a deployment has
+succeeded.
+
+The page reads `race.json` and `results.json` in `web/public/data/`, which are
+committed. After a change
+to the recordings, curator notes or published answers, rebuild them with
+`python scripts/export_web_data.py`. A unit test fails if they are out of date.
+
+The Streamlit showcase stays running until the static page is live. Its
+methodology tab shows the earlier wording of the findings until `main` is
+merged into `showcase-deploy`.
 
 ## Updating the deployment
 
