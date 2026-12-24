@@ -63,7 +63,8 @@ export interface RaceData {
 export interface Score { answers: number; correct: number }
 export interface Figures extends Score { medianSeconds: number; modelCalls: number }
 
-/** How one way of scoring marked a question's runs. "mixed": right, but the answer contradicts itself. */
+/** How one way of scoring marked a question's runs. "mixed" is "partly right" on the page: the right
+ *  answer is there, but it is contradicted, incomplete or mixed with something false. */
 export interface Tally { right: number; mixed: number; wrong: number }
 export interface QuestionFigures extends Figures { marks: { keywords: Tally; reading_1: Tally; reading_2: Tally } }
 export interface ResultQuestion { id: string; category: string; question: string; approaches: Record<string, QuestionFigures> }
@@ -71,17 +72,17 @@ export interface ResultQuestion { id: string; category: string; question: string
 /** Which approach got more right: its id, or null when that isn't clear. Decided in scripts/export_web_data.py. */
 export interface Verdict {
   winner: string | null;
-  /** Who is clearly ahead in both readings, with answers that contradict themselves counted as wrong, then as right. */
-  clearIfContradictionsWrong: string | null;
-  clearIfContradictionsRight: string | null;
+  /** Who is clearly ahead in both readings, with partly right answers counted as wrong, then as right. */
+  clearIfPartlyRightIsWrong: string | null;
+  clearIfPartlyRightIsRight: string | null;
 }
 
 /** One way of scoring every answer. `difference`, `low` and `high` are the agent's share of right answers minus the
  *  single search's: -0.04 is 4 points in 100 fewer. */
 export interface Scoring {
   scoredBy: "keywords" | "reading_1" | "reading_2";
-  /** How answers that contradict themselves count. The keyword check doesn't notice them. */
-  contradictionsCount: "right" | "wrong" | null;
+  /** How partly right answers count. The keyword check doesn't notice them. */
+  partlyRightCounts: "right" | "wrong" | null;
   /** The scoring behind every other number in the file. */
   shown: boolean;
   answers: number;
@@ -89,6 +90,8 @@ export interface Scoring {
   difference: number;
   low: number;
   high: number;
+  /** The exact test on the questions that only one approach got right in most runs, or null if there are none. */
+  p: number | null;
 }
 
 export interface Result {

@@ -27,8 +27,8 @@
   },
   "verdict": {
    "winner": "standard",
-   "clearIfContradictionsWrong": "standard",
-   "clearIfContradictionsRight": null
+   "clearIfPartlyRightIsWrong": "standard",
+   "clearIfPartlyRightIsRight": null
   }
  },
  "approaches": [

@@ -26,8 +26,9 @@ export function App() {
     document.title = results ? "Results of the full test. RAGBase" : "When is an AI agent worth it? RAGBase";
     if (last.current === results) return;
     last.current = results;
+    if (location.hash === "#scores") return; // The scores take the focus themselves, once they are drawn.
     main.current?.focus({ preventScroll: true });
-    if (location.hash !== "#scores") scrollTo(0, 0);
+    scrollTo(0, 0);
   }, [results]);
 
   // Coming back from a race that was opened in the results returns to its row, once.

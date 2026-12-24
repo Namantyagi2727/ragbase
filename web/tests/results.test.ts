@@ -13,7 +13,7 @@ const result = results[0]!;
 const shown = result.scorings.find((s) => s.shown)!;
 
 const verdict = (winner: string | null, wrong: string | null, right: string | null): Verdict =>
-  ({ winner, clearIfContradictionsWrong: wrong, clearIfContradictionsRight: right });
+  ({ winner, clearIfPartlyRightIsWrong: wrong, clearIfPartlyRightIsRight: right });
 const waits = (agentic: number, standard = 1): Record<string, Figures> => {
   const figures = (medianSeconds: number) => ({ answers: 3, correct: 3, medianSeconds, modelCalls: 1 });
   return { agentic: figures(agentic), standard: figures(standard) };
@@ -33,17 +33,17 @@ test("the sentence at the top names whoever the verdict names, or nobody", () =>
   assert.equal(say(null, 2.17), "Here there was no clear difference in right answers, and the agent took about twice as long");
 });
 
-test("the next sentence says how far that depends on answers that contradict themselves", () => {
-  assert.equal(clearSentence(result.verdict), "If answers that contradict themselves count as wrong, both readings show a clear gap. " +
+test("the next sentence says how far that depends on partly right answers", () => {
+  assert.equal(clearSentence(result.verdict), "If partly right answers count as wrong, both readings show a clear gap. " +
     "If they count as right, the gap isn't clear.");
-  assert.equal(clearSentence(verdict("agentic", null, "agentic")), "If answers that contradict themselves count as right, both readings show a clear gap. " +
+  assert.equal(clearSentence(verdict("agentic", null, "agentic")), "If partly right answers count as right, both readings show a clear gap. " +
     "If they count as wrong, the gap isn't clear.");
   assert.equal(clearSentence(verdict("standard", "standard", "standard")),
-    "However answers that contradict themselves are counted, both readings show a clear gap.");
+    "However partly right answers are counted, both readings show a clear gap.");
   assert.equal(clearSentence(verdict(null, null, null)),
-    "However answers that contradict themselves are counted, the two readings don't both show a clear gap.");
+    "However partly right answers are counted, the two readings don't both show a clear gap.");
   for (const split of [verdict(null, "standard", "agentic"), verdict(null, "standard", null)])
-    assert.equal(clearSentence(split), "The readings point different ways, depending on how answers that contradict themselves are counted.");
+    assert.equal(clearSentence(split), "The readings point different ways, depending on how partly right answers are counted.");
 });
 
 test("the time ratio reads as plain words", () => {
@@ -64,36 +64,37 @@ test("the scores come with the keyword check first, and one of them is named as 
   assert.deepEqual(scoringGroups(result.scorings).map((g) => [g.count, g.rows.map((r) => r.name)]), [
     [null, ["Keyword check"]], ["wrong", ["First reading", "Second reading"]], ["right", ["First reading", "Second reading"]]]);
   assert.equal(result.scorings.filter((s) => s.shown).length, 1);
-  assert.equal(shownScoring(result.scorings), "the first reading, with answers that contradict themselves counted as wrong");
-  assert.equal(shownScoring([{ ...shown, scoredBy: "keywords", contradictionsCount: null } as Scoring]), "the keyword check");
+  assert.equal(shownScoring(result.scorings), "the first reading, with partly right answers counted as wrong");
+  assert.equal(shownScoring([{ ...shown, scoredBy: "keywords", partlyRightCounts: null } as Scoring]), "the keyword check");
 });
 
 test("every total and every question follows the scoring the page names", () => {
-  assert.deepEqual([shown.scoredBy, shown.contradictionsCount], ["reading_1", "wrong"]);
+  assert.deepEqual([shown.scoredBy, shown.partlyRightCounts], ["reading_1", "wrong"]);
   for (const a of approaches) {
     assert.equal(result.approaches[a.id]!.correct, shown.right[a.id]);
     for (const q of result.questions) assert.equal(q.approaches[a.id]!.correct, q.approaches[a.id]!.marks.reading_1.right, q.id);
     for (const s of result.scorings) {
       const total = result.questions.reduce((n, q) => {
         const tally = q.approaches[a.id]!.marks[s.scoredBy];
-        return n + tally.right + (s.contradictionsCount === "right" ? tally.mixed : 0);
+        return n + tally.right + (s.partlyRightCounts === "right" ? tally.mixed : 0);
       }, 0);
-      assert.equal(total, s.right[a.id], `${s.scoredBy} ${s.contradictionsCount} ${a.id}`);
+      assert.equal(total, s.right[a.id], `${s.scoredBy} ${s.partlyRightCounts} ${a.id}`);
     }
   }
 });
 
-test("a row says so when the scorings disagree, and only then", () => {
+test("a row says so when the scorings disagree or a run is partly right, and only then", () => {
   const tally = (right: number, mixed: number, wrong: number): Tally => ({ right, mixed, wrong });
   const say = (keywords: Tally, reading_1: Tally, reading_2: Tally) =>
     disagreement({ answers: 3, correct: reading_1.right, medianSeconds: 1, modelCalls: 1, marks: { keywords, reading_1, reading_2 } });
   assert.equal(say(tally(3, 0, 0), tally(3, 0, 0), tally(3, 0, 0)), undefined);
-  assert.equal(say(tally(0, 0, 3), tally(0, 2, 1), tally(0, 2, 1)), undefined);
+  assert.equal(say(tally(1, 0, 2), tally(1, 0, 2), tally(1, 0, 2)), undefined);
+  assert.equal(say(tally(0, 0, 3), tally(0, 2, 1), tally(0, 2, 1)), "Both readings: 2 partly right, 1 wrong. Keyword check: 3 wrong.");
   assert.equal(say(tally(3, 0, 0), tally(1, 0, 2), tally(1, 0, 2)), "Both readings: 1 right, 2 wrong. Keyword check: 3 right.");
   assert.equal(say(tally(2, 0, 1), tally(1, 1, 1), tally(1, 2, 0)),
-    "First reading: 1 right, 1 contradicts itself, 1 wrong. Second reading: 1 right, 2 contradict themselves. Keyword check: 2 right, 1 wrong.");
+    "First reading: 1 right, 1 partly right, 1 wrong. Second reading: 1 right, 2 partly right. Keyword check: 2 right, 1 wrong.");
   assert.equal(say(tally(0, 0, 3), tally(0, 0, 3), tally(0, 3, 0)),
-    "First reading: 3 wrong. Second reading: 3 contradict themselves. Keyword check: 3 wrong.");
+    "First reading: 3 wrong. Second reading: 3 partly right. Keyword check: 3 wrong.");
 });
 
 test("only a question that one approach alone got right gets a label", () => {

@@ -43,12 +43,13 @@ OUT_DIR = ROOT / "web" / "public" / "data"
 APPROACHES = [{"id": "standard", "name": "Single search", "color": "yellow"},
               {"id": "agentic", "name": "Agent", "color": "green"}]
 
-# The page shows one scoring: the first reading, with answers that contradict themselves counted as wrong.
+# The page shows one scoring: the first reading, with partly right ("mixed") answers counted as wrong.
 SHOWN = ("reading_1", False)
+CLEAR_P = 0.05
 METHOD = (f"The range is a 95% percentile interval from a paired bootstrap: we redraw the questions at random "
           f"{rd.RESAMPLES:,} times (fixed seed {rd.SEED}) and each time average, over the questions drawn, the share of "
-          "repeats one approach got right minus the share the other got right. A gap is clear only when the ranges of "
-          "both readings leave out zero on the same side.")
+          "repeats one approach got right minus the share the other got right. A gap is clear only when, in both "
+          f"readings, the range leaves out zero on the same side and the exact test gives less than {CLEAR_P}.")
 
 # A sentence ends at . ! or ? (and a closing quote), and keeps citations that follow it:
 # "... age 21. [1] [2, 3]"
@@ -241,9 +242,9 @@ def build() -> dict:
 def verdict(scorings: list[dict], approach: str = "agentic", against: str = "standard") -> dict:
     """The only place that may name a winner. The keyword check has no say, because it passes some wrong answers.
 
-    With self-contradicting answers counted one way, a gap is clear when both readings' ranges leave out zero on
-    the same side. There is a winner when that holds for at least one way of counting them, and no reading points
-    the other way under either.
+    With partly right answers counted one way, a gap is clear when both readings' ranges leave out zero on the same
+    side and their exact tests give less than 0.05. There is a winner when that holds for at least one way of counting
+    them, and no reading points the other way under either.
     """
     readings = [s for s in scorings if s["mixed_counts"] is not None]
 
@@ -251,12 +252,14 @@ def verdict(scorings: list[dict], approach: str = "agentic", against: str = "sta
         pair = [s for s in readings if s["mixed_counts"] is mixed_counts]
         if {s["scored_by"] for s in pair} != set(rd.READING_IDS):
             raise ValueError("a verdict needs both readings")
+        if any(s["p"] is None or s["p"] >= CLEAR_P for s in pair):  # None: no question separates the two
+            return None
         return approach if all(s["low"] > 0 for s in pair) else against if all(s["high"] < 0 for s in pair) else None
 
     as_wrong, as_right = clear(False), clear(True)
     ahead = {approach if s["difference"] > 0 else against for s in readings if s["difference"]}
     winner = next(iter(ahead)) if len(ahead) == 1 and (as_wrong or as_right) else None
-    return {"winner": winner, "clearIfContradictionsWrong": as_wrong, "clearIfContradictionsRight": as_right}
+    return {"winner": winner, "clearIfPartlyRightIsWrong": as_wrong, "clearIfPartlyRightIsRight": as_right}
 
 
 def build_result(saved: dict, readings: dict, scorings: list[dict]) -> dict:
@@ -287,6 +290,10 @@ def build_result(saved: dict, readings: dict, scorings: list[dict]) -> dict:
     if shown["right"] != {i: totals[i]["correct"] for i in ids}:
         raise ValueError("the scorings do not belong to these answers")
 
+    def page_order(scoring: dict) -> tuple:
+        """The keyword check, then the readings with partly right answers counted as wrong, then as right."""
+        return scoring["mixed_counts"] is not None, bool(scoring["mixed_counts"]), scoring["scored_by"]
+
     def tallies(runs: list[dict]) -> dict:
         """How each way of scoring marked one question's runs."""
         return {"keywords": {"right": sum(r["keywords"] for r in runs), "mixed": 0,
@@ -297,13 +304,13 @@ def build_result(saved: dict, readings: dict, scorings: list[dict]) -> dict:
     return {"source": str(rd.ANSWERS.relative_to(ROOT)), "readingsSource": str(rd.READINGS.relative_to(ROOT)),
             "date": saved["date"], "model": saved["model"], "modelDigest": saved["model_digest"],
             "keywordCheck": {"labels": saved["scoring"]["labels"], "scorer": saved["scoring"]["scorer"]},
-            "readings": {"date": readings["read_on"], "how": readings["how"], "marks": readings["marks"]},
+            "readingsDate": readings["read_on"],
             "repeats": len(repeats), "approaches": totals, "verdict": verdict(scorings),
             "scorings": [{"scoredBy": s["scored_by"],
-                          "contradictionsCount": {None: None, True: "right", False: "wrong"}[s["mixed_counts"]],
+                          "partlyRightCounts": {None: None, True: "right", False: "wrong"}[s["mixed_counts"]],
                           "shown": s is shown, "answers": s["answers"], "right": {i: s["right"][i] for i in ids},
-                          "difference": round(s["difference"], 3) + 0.0, "low": s["low"], "high": s["high"]}
-                         for s in scorings],
+                          "difference": round(s["difference"], 3) + 0.0, "low": s["low"], "high": s["high"],
+                          "p": s["p"]} for s in sorted(scorings, key=page_order)],
             "keywordsPassedWrong": {i: sum(r["mode"] == i and r["keywords"] and
                                            all(r[reading] == "wrong" for reading in rd.READING_IDS) for r in rows)
                                     for i in ids},
