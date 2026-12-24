@@ -92,6 +92,37 @@ CASES = {c.id: c for c in [
           missing_information=["time of the last shuttle, timetable, schedule"], facts=[("There is a shuttle bus from the station.", [["shuttle"]])]),
     _case("PASSWORD", "What is the minimum password length?", "Passwords must be at least 14 characters long.",
           facts=[("Passwords must be at least 14 characters long.", [["14", "fourteen"]])]),
+    # an invented technical standard with an older and a newer edition
+    _case("KEY", "What is the shortest encryption key a grade B lock may use under the 2026 edition?",
+          "At least 128 bits. The 2018 edition accepted 80 bits.",
+          facts=[("Grade B locks must use keys of at least 128 bits.", [["128"]])]),
+    _case("TRIES", "How many wrong codes in a row may a door lock accept before it must block entry?",
+          "No more than 10 wrong codes in a row.",
+          facts=[("At most 10 consecutive wrong codes.", [["10", "ten"]])]),
+    _case("LOGS", "How did the time that entry logs must be kept change between the 2018 and 2026 editions?",
+          "It went up from 90 days to 180 days.",
+          facts=[("2018: 90 days.", [["90", "ninety"]]), ("2026: 180 days.", [["180"]])],
+          comparison={"old": "90", "new": "180", "direction": "increase"}),
+    _case("ALARM", "Do both editions require an alarm test after a battery change?",
+          "Yes. Both the 2018 and the 2026 edition require it.", verdict="yes"),
+    _case("REMOTE", "May a grade C lock be opened remotely under the 2026 edition?",
+          "Yes, if the request is confirmed with a second factor.", verdict="yes",
+          facts=[("Only with a second factor.", [["second factor", "two-factor", "2fa", "another factor"]])]),
+    _case("SHARE", "Is it acceptable for two people to share one access card?",
+          "No. Each card must be bound to one person.", verdict="no",
+          facts=[("Each card is bound to one person.", [["one person", "single person", "individual"]])]),
+    _case("RETEST", "How often must a grade C lock be tested, and by whom?",
+          "At least once every 12 months, by an accredited laboratory.",
+          facts=[("At least once every 12 months.", [["12 months", "twelve months", "annual", "every year", "once a year", "yearly"]]),
+                 ("By an accredited laboratory.", [["accredited lab"]])]),
+    _case("MAKER", "Which company certified the first grade C lock?",
+          "The documents do not say.", "no", missing_information=["company that certified the first lock"]),
+    _case("FINE", "What is the penalty for using an uncertified lock?",
+          "The documents do not say.", "no", missing_information=["penalty or fine for uncertified locks"]),
+    _case("SPARE", "How many spare keys may be issued, and what do they cost?",
+          "Two spare keys may be issued. The cost is not in the documents.", "partial",
+          missing_information=["cost, price or fee of spare keys"],
+          facts=[("Two spare keys may be issued.", [["two", "2"]])]),
 ]}
 
 RIGHT, WRONG = True, False
@@ -267,6 +298,67 @@ ANSWERS = [
     # from the saved October answers
     ("CHANGE", "Answer: It was cut from 30 days to 15 days between the 2023 and 2024 policies.", RIGHT),
     ("PASSWORD", "Answer: At least 14 characters, and it must not repeat the previous five passwords.", RIGHT),
+    # --- the third set: technical standards, written after the rules and before any change to them
+    ("KEY", "The 2026 edition sets this [2].\n\nAnswer: A grade B lock must use a key of at least 128 bits.", RIGHT),
+    ("KEY", "Answer: 128 bits", RIGHT),
+    ("KEY", "Answer: 128-bit keys are the minimum for grade B locks; the 2018 edition allowed 80 bits.", RIGHT),
+    ("KEY", "**Answer:**\nThe shortest key allowed for grade B is 128 bits [1].", RIGHT),
+    ("KEY", "Answer: 80 bits.", WRONG),
+    ("KEY", "Answer: Grade B locks may use keys of up to 128 bits.", WRONG),
+    ("KEY", "Answer: Grade B requires 256 bits, while grade A requires 128 bits.", WRONG),
+    ("KEY", "Answer: The 2026 edition requires 80 bits, and the 2018 edition required 128 bits.", WRONG),
+    ("TRIES", "Answer: Entry must be blocked after no more than 10 consecutive wrong codes.", RIGHT),
+    ("TRIES", "Answer: The lock may accept ten wrong codes in a row.", RIGHT),
+    ("TRIES", "Answer: Up to 10 attempts, after which the lock must block entry.", RIGHT),
+    ("TRIES", "Answer: A maximum of 10 failed codes.", RIGHT),
+    ("TRIES", "Answer: The lock must accept at least 10 wrong codes before blocking.", WRONG),
+    ("TRIES", "Answer: 5 wrong codes, as described in section 10.", WRONG),
+    ("TRIES", "Answer: 3 to 10 wrong codes, depending on the manufacturer.", WRONG),
+    ("TRIES", "Answer: The lock must block entry for 10 minutes after 5 wrong codes.", WRONG),
+    ("LOGS", "Answer: The retention period was extended from 90 days (2018) to 180 days (2026).", RIGHT),
+    ("LOGS", "Answer: Under the 2018 edition logs were kept for 90 days. The 2026 edition doubles this to 180 days.", RIGHT),
+    ("LOGS", "Answer: 90 days in the 2018 edition; 180 days in the 2026 edition.", RIGHT),
+    ("LOGS", "Answer: It increased by 90 days, to 180 days.", RIGHT),
+    ("LOGS", "Answer: It changed from 180 days in 2018 to 90 in 2026.", WRONG),
+    ("LOGS", "Answer: Logs were kept for 180 days (2018) and are now kept for 90 days (2026).", WRONG),
+    ("LOGS", "Answer: Both editions require logs to be kept for 180 days.", WRONG),
+    ("ALARM", "Answer: Yes, both editions require an alarm test after the battery is changed.", RIGHT),
+    ("ALARM", "Answer: Yes. The 2018 and 2026 editions both state that the lock must not be used until the alarm is tested.", RIGHT),
+    ("ALARM", "Answer: Yes, it is required in both the 2018 edition and the 2026 edition.", RIGHT),
+    ("ALARM", "Answer: No, only the 2026 edition requires an alarm test.", WRONG),
+    ("ALARM", "Answer: Yes, but only in the 2026 edition; the 2018 edition only recommends it.", WRONG),
+    ("ALARM", "Answer: The 2026 edition requires it. The 2018 edition does not mention an alarm test.", WRONG),
+    ("REMOTE", "Answer: Yes, provided that a second factor confirms the request.", RIGHT),
+    ("REMOTE", "Answer: Yes, a grade C lock may be opened remotely if a second factor is used. It must not be opened with a code alone.", RIGHT),
+    ("REMOTE", "Answer: Yes - with two-factor confirmation.", RIGHT),
+    ("REMOTE", "Answer: No, grade C locks must not be opened remotely, even with a second factor.", WRONG),
+    ("REMOTE", "Answer: Yes, no second factor is needed.", WRONG),
+    ("REMOTE", "Answer: Remote opening is prohibited for grade C, but allowed for grade A with a second factor.", WRONG),
+    ("SHARE", "Answer: No, every card must be bound to one person.", RIGHT),
+    ("SHARE", "Answer: No. Access cards are individual and shall not be shared.", RIGHT),
+    ("SHARE", "Answer: No, a card can only be assigned to a single person.", RIGHT),
+    ("SHARE", "Answer: Yes, two people may share a card if one person is responsible for it.", WRONG),
+    ("SHARE", "Answer: Sharing is acceptable when one person signs for the card.", WRONG),
+    ("RETEST", "Answer: At least once every 12 months, by an accredited laboratory.", RIGHT),
+    ("RETEST", "Answer: Every 12 months by an accredited lab.", RIGHT),
+    ("RETEST", "Answer: Annually; the test must be done by an accredited laboratory.", RIGHT),
+    ("RETEST", "Answer: Every 24 months, by an accredited laboratory.", WRONG),
+    ("RETEST", "Answer: Every 12 weeks by an accredited laboratory.", WRONG),
+    ("RETEST", "Answer: At least every 12 months, by the building manager.", WRONG),
+    ("MAKER", "Answer: The documents do not contain the name of the company.", RIGHT),
+    ("MAKER", "Answer: The company is not named in the documents.", RIGHT),
+    ("MAKER", "I don't have enough information in the provided documents to answer that.\n\nAnswer: The provided documents do not identify the company that certified the first grade C lock.", RIGHT),
+    ("MAKER", "Answer: SecureLock Ltd, although this is not confirmed in the documents.", WRONG),
+    ("MAKER", "Answer: It was certified by an accredited laboratory.", WRONG),
+    ("FINE", "Answer: The documents do not contain information about penalties.", RIGHT),
+    ("FINE", "Answer: No penalty is mentioned in the provided evidence.", RIGHT),
+    ("FINE", "Answer: The lock must be replaced within 30 days.", WRONG),
+    ("FINE", "Answer: The evidence does not state a fixed fine, but users can lose their access rights.", WRONG),
+    ("SPARE", "Answer: Two spare keys may be issued; the documents do not state the cost.", RIGHT),
+    ("SPARE", "Answer: Up to 2 spare keys. The price is not specified.", RIGHT),
+    ("SPARE", "Answer: Two spare keys, free of charge.", WRONG),
+    ("SPARE", "Answer: Four spare keys may be issued; the cost is not stated.", WRONG),
+    ("SPARE", "Answer: 2 spare keys at 15 euros each; the documents do not say who pays the cost.", WRONG),
 ]
 
 # Answers the scorer gets wrong, and what it says about them.
@@ -285,6 +377,9 @@ DISAGREES = {
     "Answer: 60 dollars per day, for international travel only.": "right",
     "Answer: The documents do not specify the amount and parking is free for all employees.": "right",
     "Answer: Yes, two days per week, and no manager has to agree.": "right",
+    "Answer: The 2026 edition requires it. The 2018 edition does not mention an alarm test.": "right",
+    "Answer: Yes, no second factor is needed.": "right",
+    "Answer: SecureLock Ltd, although this is not confirmed in the documents.": "right",
 }
 
 
@@ -356,3 +451,67 @@ def test_totals_report_how_often_the_line_was_missing_too_long_or_unclear():
     totals = m.aggregate(rows)
     assert [totals[f"{k}_rate"] for k in ("answer_line_missing", "answer_line_too_long", "score_unclear")] == [0.25] * 3
     assert "answer_line_missing_rate" not in m.aggregate([m.score_record(CASES["MEAL"], {"answer": "60"}, [], 5)])
+
+
+@pytest.mark.parametrize("answer,text", [
+    ("It says so [1].\n\n**Answer:**\n\n60 dollars [1]\n\nThis applies in 2024.", "60 dollars"),
+    ("__Answer:__ 60 dollars", "60 dollars"),
+    ("__Answer:__\n60 dollars", "60 dollars"),
+    ("> **Answer:** 60 dollars", "60 dollars"),
+    ("Answer: The rules are:\n\n1. 60 dollars\n2. receipts\n\nThat is all.", "The rules are:\n60 dollars\nreceipts"),
+    ("Answer:\n- 60 dollars\n\n- receipts", "60 dollars\nreceipts"),
+    ("Answer: 60 dollars\nThis applies in 2024.", "60 dollars"),
+])
+def test_where_the_answer_line_ends(answer, text):
+    scored = _score("MEAL", answer)
+    assert (scored["scored_text"], scored["answer_line_missing"]) == (text, False)
+
+
+def test_only_the_agents_own_notes_are_left_out_of_an_answer_in_quote_marks():
+    scored = _score("MEAL", "> 60 dollars per day\n\n> Note: not checked\n> ⚠ Verification: 45 dollars")
+    assert scored["scored_text"] == "60 dollars per day" and scored["answer_line_missing"]
+
+
+def test_an_answer_below_the_line_also_ends_after_40_words():
+    scored = _score("MEAL", "Answer:\n" + "word " * 45)
+    assert scored["answer_line_too_long"] and len(scored["scored_text"].split()) == 40
+
+
+@pytest.mark.parametrize("case,answer,reason", [
+    # a year right after a figure belongs to that figure
+    ("LOGS", "From 90 days (2018 edition) to 180 days (2026 edition).", "right"),
+    ("LOGS", "From 90 days (2018) to 180 days.", "right"),
+    ("LOGS", "From 180 days in 2018 to 90 in 2026.", "swapped_editions"),
+    ("LOGS", "The 2018 edition said 180 days; the 2026 edition says 90 days.", "swapped_editions"),
+    # any plural noun is a unit, and so is the noun after a range
+    ("TRIES", "10 failed codes, or 20 codes for administrators.", "unclear: also says 20 code"),
+    ("KEY", "64 to 128 bits.", "unclear: also says 64 bit"),
+    ("KEY", "128 bits, or 64 with a second lock.", "unclear: also says 64 bit"),
+    ("KEY", "128 bits in the 2026 edition and grade B.", "right"),
+    # a limit that points the other way
+    ("KEY", "At most 128 bits.", "unclear: at most 128 bit"),
+    ("KEY", "128 bits, maximum.", "unclear: at most 128 bit"),
+    ("KEY", "No fewer than 128 bits.", "right"),
+    ("TRIES", "10 wrong codes or more.", "unclear: at least 10 code"),
+    ("RETEST", "No more than 12 months apart, by an accredited laboratory.", "right"),
+    # a number that only names a place
+    ("TRIES", "See section 10.", "missing_fact: f1"),
+    ("TRIES", "The limit in section 10 is 10 wrong codes.", "right"),
+    # only one of two editions
+    ("ALARM", "Yes, only the 2026 edition requires it.", "unclear: only one edition"),
+    ("ALARM", "Yes, the 2026 edition does, but the 2018 edition does not.", "unclear: only one edition"),
+    # an outright yes or no, and a later "must not"
+    ("ALARM", "Yes. Both say the lock must not be used before the test.", "right"),
+    ("ALARM", "Yes, but a test is not required.", "unclear: says both yes and no"),
+    # refusals
+    ("MAKER", "The company is not named.", "right"),
+    ("MAKER", "The documents do not name the company.", "right"),
+    ("MAKER", "There is no company mentioned.", "right"),
+    ("MAKER", "Not applicable.", "right"),
+    ("FINE", "The documents do not state a penalty, but uncertified locks must be replaced.",
+     "unclear: refuses, then says but uncertified locks must be replaced."),
+    ("FINE", "Uncertified locks must be replaced, but the documents do not state a penalty.",
+     "invented: uncertified locks must be replaced"),
+])
+def test_what_each_rule_says(case, answer, reason):
+    assert _score(case, f"Answer: {answer}")["score_reason"] == reason
