@@ -50,6 +50,8 @@ Image.MAX_IMAGE_PIXELS = config.MAX_IMAGE_PIXELS
 
 MANIFEST_FILE = "manifest.json"
 INDEX_FORMAT_VERSION = 1
+TITLES_FILE = "MANIFEST.json"    # a document set's own manifest; its "titles" are optional
+MAX_TITLE_CHARS = 120            # the line takes room from what the embedding model reads
 
 
 # ---------------------------------------------------------------------------
@@ -92,6 +94,28 @@ def safe_filename(name: str) -> Optional[str]:
     if len(base) > 128:
         base = f"{stem[: 127 - len(ext) - 1]}.{ext}"
     return base
+
+
+# ---------------------------------------------------------------------------
+# Title lines: one line at the top of every passage that says which document it is from
+# ---------------------------------------------------------------------------
+
+def read_titles(ingest_dir: str) -> dict[str, str]:
+    """File name -> title, from the "titles" of the document set's manifest, or {} without one."""
+    path = os.path.join(ingest_dir, TITLES_FILE)
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        titles = json.load(f).get("titles", {})
+    return {os.path.basename(name): title.strip() for name, title in titles.items()}
+
+
+def add_title_line(title: str, passage: str) -> str:
+    """The passage under its title, unless its first three lines already say every word of the title."""
+    opening = "\n".join(passage.splitlines()[:3])[: 3 * MAX_TITLE_CHARS]
+    if set(re.findall(r"\w+", title.lower())) <= set(re.findall(r"\w+", opening.lower())):
+        return passage
+    return f"{title}\n{passage}"
 
 
 # ---------------------------------------------------------------------------
@@ -410,6 +434,8 @@ def ingest_documents(
     progress_fn: Optional[Callable[[float, str], None]] = None,
     embeddings: Optional[Embeddings] = None,
     max_files: Optional[int] = None,
+    title_lines: bool = False,
+    device: Optional[str] = None,
 ) -> IngestReport:
     """
     Ingest all documents in `ingest_dir`, build FAISS + TF-IDF indexes and a
@@ -419,6 +445,10 @@ def ingest_documents(
     progress_fn(fraction: float, message: str) is called if provided.
     `embeddings` overrides the Hugging Face model (used by tests).
     `max_files` caps the number of files read (None = no cap; batch/CLI use).
+    `title_lines` starts every passage with its document's title (see read_titles), so that search
+    and the model can tell documents apart. It is added after splitting, so `chunk_size` does not
+    include it, and every file must have a title.
+    `device` is where the embedding model runs, for example "cpu" (None = its own choice).
     """
     report = IngestReport()
     os.makedirs(index_dir, exist_ok=True)
@@ -430,6 +460,14 @@ def ingest_documents(
     if not files:
         log.warning("No supported documents found in %s", ingest_dir)
         return report
+
+    titles = read_titles(ingest_dir) if title_lines else {}
+    if title_lines:
+        unusable = [f for f in files
+                    if not 0 < len(titles.get(f, "")) <= MAX_TITLE_CHARS or len(titles[f].splitlines()) > 1]
+        if unusable:
+            raise ValueError(f"no usable title (one line of at most {MAX_TITLE_CHARS} characters) in "
+                             f"{TITLES_FILE} for: {', '.join(unusable)}")
 
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=chunk_size,
@@ -458,6 +496,8 @@ def ingest_documents(
             if not text.strip():
                 continue
             for chunk in splitter.split_text(text):
+                if title_lines:
+                    chunk = add_title_line(titles[fn], chunk)
                 pieces.append((source, loc, chunk))
                 produced += 1
         if produced:
@@ -486,7 +526,9 @@ def ingest_documents(
     # Build FAISS vectorstore via LangChain; docstore IDs are the chunk IDs.
     if progress_fn:
         progress_fn(0.75, "Building FAISS index…")
-    embeddings = embeddings or HuggingFaceEmbeddings(model_name=embed_model)
+    embeddings = embeddings or HuggingFaceEmbeddings(
+        model_name=embed_model, **({"model_kwargs": {"device": device}} if device else {})
+    )
     vectorstore = FAISS.from_documents(lc_docs, embeddings, ids=chunk_ids)
     vectorstore.save_local(index_dir)
 
@@ -510,6 +552,7 @@ def ingest_documents(
         chunk_overlap=chunk_overlap,
         chunk_count=len(chunks_meta),
         files=report.files_indexed,
+        **({"title_lines": True} if title_lines else {}),
     )
 
     report.chunks = len(chunks_meta)

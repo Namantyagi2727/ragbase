@@ -7,5 +7,13 @@
     "corpus/nist_digital_identity_2025.txt": "4786eda41a1f106968ec88bd34f191d76d9e5c099ac93b843e6e2fbc680c7fe5",
     "corpus/nist_identity_proofing_2017.txt": "2d61a82062086a958a3bd243fa6828ad4937630ede4a1b742242e21dc66deed6",
     "corpus/nist_identity_proofing_2025.txt": "07cc92ff82b741414dedcea190ad67a4e81246589d0edc17b92f8837ad034b7a"
+  },
+  "titles": {
+    "corpus/nist_authentication_2017.txt": "Authentication and Lifecycle Management (volume B), 2017",
+    "corpus/nist_authentication_2025.txt": "Authentication and Authenticator Management (volume B), 2025",
+    "corpus/nist_digital_identity_2017.txt": "Digital Identity Guidelines (base volume), 2017",
+    "corpus/nist_digital_identity_2025.txt": "Digital Identity Guidelines (base volume), 2025",
+    "corpus/nist_identity_proofing_2017.txt": "Enrollment and Identity Proofing (volume A), 2017",
+    "corpus/nist_identity_proofing_2025.txt": "Identity Proofing and Enrollment (volume A), 2025"
   }
 }

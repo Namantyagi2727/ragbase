@@ -2,7 +2,7 @@
 
 Six documents from the US National Institute of Standards and Technology (NIST), and questions about them.
 
-- `corpus/`: the documents as plain text, with their SHA-256 checksums in `MANIFEST.json`
+- `corpus/`: the documents as plain text, with their SHA-256 checksums and a short title for each in `MANIFEST.json`. The titles can be put at the top of every search passage (`title_lines` in `ingest.py`)
 - `cases.jsonl`: 8 development questions
 
 The questions used for the published comparison are kept outside the project so that nothing is tuned on them.

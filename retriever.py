@@ -96,11 +96,13 @@ def load_vectorstore(
     index_dir: str = config.INDEX_DIR,
     embed_model: str = config.EMBED_MODEL,
     embeddings: Optional[Embeddings] = None,
+    device: Optional[str] = None,
 ) -> FAISS:
     # Pickle deserialization is only safe for indexes this app built locally;
     # never point INDEX_DIR at index files from an untrusted source.
     embeddings = embeddings or HuggingFaceEmbeddings(
-        model_name=resolve_embed_model(index_dir, embed_model)
+        model_name=resolve_embed_model(index_dir, embed_model),
+        **({"model_kwargs": {"device": device}} if device else {}),
     )
     vectorstore = FAISS.load_local(index_dir, embeddings, allow_dangerous_deserialization=True)
     _backfill_vectorstore_ids(vectorstore)
@@ -233,12 +235,12 @@ class HybridRetriever(BaseRetriever):
 _cross_encoder_cache: dict = {}
 
 
-def _get_cross_encoder(model_name: str):
-    """Load a CrossEncoder once per model name and reuse it across queries."""
-    if model_name not in _cross_encoder_cache:
+def _get_cross_encoder(model_name: str, device: Optional[str] = None):
+    """Load a CrossEncoder once per model name and device, and reuse it across queries."""
+    if (model_name, device) not in _cross_encoder_cache:
         from sentence_transformers import CrossEncoder
-        _cross_encoder_cache[model_name] = CrossEncoder(model_name)
-    return _cross_encoder_cache[model_name]
+        _cross_encoder_cache[model_name, device] = CrossEncoder(model_name, **({"device": device} if device else {}))
+    return _cross_encoder_cache[model_name, device]
 
 
 class RerankingError(RuntimeError):
@@ -255,6 +257,7 @@ class CrossEncoderReranker(BaseRetriever):
     candidate_k: int = config.CANDIDATE_POOL
     model_name: str = config.RERANK_MODEL
     fallback: bool = True       # when the reranker fails, use the fused order instead of stopping
+    device: Optional[str] = None  # None = the model's own choice
 
     def sources(self) -> list[str]:
         return self.base_retriever.sources()
@@ -267,7 +270,7 @@ class CrossEncoderReranker(BaseRetriever):
         if len(candidates) <= 1:
             return candidates
         try:
-            ce = _get_cross_encoder(self.model_name)
+            ce = _get_cross_encoder(self.model_name, **({"device": self.device} if self.device else {}))
             scores = ce.predict([(query, d.page_content) for d in candidates])
         except Exception as e:
             if not self.fallback:
@@ -373,9 +376,10 @@ def get_retriever(
     candidate_pool: int = config.CANDIDATE_POOL,
     rerank_model: str = config.RERANK_MODEL,
     rerank_fallback: bool = True,
+    device: Optional[str] = None,
 ) -> BaseRetriever:
     """Load indexes and assemble the full retriever stack."""
-    vectorstore = load_vectorstore(index_dir, embed_model, embeddings=embeddings)
+    vectorstore = load_vectorstore(index_dir, embed_model, embeddings=embeddings, device=device)
     vectorizer, tfidf_matrix, chunks_meta = load_tfidf(index_dir)
 
     hybrid = HybridRetriever(
@@ -390,6 +394,6 @@ def get_retriever(
     if reranking:
         return CrossEncoderReranker(
             base_retriever=hybrid, top_k=top_k, candidate_k=candidate_pool, model_name=rerank_model,
-            fallback=rerank_fallback,
+            fallback=rerank_fallback, device=device,
         )
     return hybrid
