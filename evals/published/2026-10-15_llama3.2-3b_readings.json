@@ -1,0 +1,2649 @@
+{
+ "answers_file": "2026-10-15_llama3.2-3b.json",
+ "read_on": "2026-12-23",
+ "modes": [
+  "agentic",
+  "standard"
+ ],
+ "how": "A language model read each different answer against the source documents, twice, in separate readings. Neither reading saw which approach wrote an answer or how the keyword check scored it. No person has marked these answers.",
+ "marks": {
+  "right": "a reader comes away with the correct answer",
+  "mixed": "the correct answer is there, but the answer also contradicts it or adds an important false statement",
+  "wrong": "the main point is missing, false or the opposite of the truth"
+ },
+ "answers": [
+  {
+   "case_id": "C01",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Up to three days per week."
+   }
+  },
+  {
+   "case_id": "C02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "mixed",
+    "reason": "Gives \"two days per week\" with the manager's agreement, then says \"It is unclear ... the evidence does not provide a specific limit\"."
+   },
+   "reading_2": {
+    "mark": "mixed",
+    "reason": "States two days with manager agreement, then says the limit is unclear."
+   }
+  },
+  {
+   "case_id": "C02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says probation employees \"are not allowed to work remotely\", then \"I don't have enough information\"; the limit is two days per week."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Says probation employees may not work remotely, then declines."
+   }
+  },
+  {
+   "case_id": "C02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "mixed",
+    "reason": "Says probation employees are \"not allowed to work remotely at all\", then that the limit \"is two days per week\"."
+   },
+   "reading_2": {
+    "mark": "mixed",
+    "reason": "Says not allowed at all, then says the limit is two days."
+   }
+  },
+  {
+   "case_id": "C02",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says the Handbook limit \"is not specified in the provided documents\"; it is two days per week."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Says the Handbook limit is not specified; it is two days."
+   }
+  },
+  {
+   "case_id": "C02",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says \"the specific limit is not specified\"; the Handbook gives two days per week."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Says the Handbook limit is not specified; it is two days."
+   }
+  },
+  {
+   "case_id": "C02",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says the Handbook limit \"is not specified in the provided documents\"; it is two days per week."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Says the Handbook limit is not specified; it is two days."
+   }
+  },
+  {
+   "case_id": "C03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Concludes a director must approve, despite a confused aside."
+   }
+  },
+  {
+   "case_id": "C03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Concludes a director must approve, despite a confused aside."
+   }
+  },
+  {
+   "case_id": "C03",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "A director."
+   }
+  },
+  {
+   "case_id": "C03",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "A director."
+   }
+  },
+  {
+   "case_id": "C04",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Concludes the policies \"do not agree on when itemized receipts are required\"; both require them above 25 dollars."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Concludes the policies do not agree; they do."
+   }
+  },
+  {
+   "case_id": "C04",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "mixed",
+    "reason": "Gives the same 25-dollar rule for both years but sets them against each other with \"In contrast\", and never says they agree."
+   },
+   "reading_2": {
+    "mark": "mixed",
+    "reason": "States the same 25 dollar rule for both but presents it as a contrast."
+   }
+  },
+  {
+   "case_id": "C04",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Shows the same 25 dollar rule still applies, but never says yes outright."
+   }
+  },
+  {
+   "case_id": "C04",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Shows the same 25 dollar rule still applies, but never says yes outright."
+   }
+  },
+  {
+   "case_id": "CP01",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Report button in the mail client."
+   }
+  },
+  {
+   "case_id": "CP02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Blocked by default, exceptions via the security team."
+   }
+  },
+  {
+   "case_id": "CP02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Blocked by default, exceptions via the security team."
+   }
+  },
+  {
+   "case_id": "CP03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "mixed",
+    "reason": "Says the cap \"does not apply to breaches of confidentiality\", then \"I don't have enough information\" on what is excluded."
+   },
+   "reading_2": {
+    "mark": "mixed",
+    "reason": "Gives cap and confidentiality exclusion, then says it cannot tell what is excluded."
+   }
+  },
+  {
+   "case_id": "CP03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "500,000 dollars except breaches of confidentiality."
+   }
+  },
+  {
+   "case_id": "CP03",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "500,000 dollars except breaches of confidentiality."
+   }
+  },
+  {
+   "case_id": "F01",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "60 dollars."
+   }
+  },
+  {
+   "case_id": "F01",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "60 dollars per day."
+   }
+  },
+  {
+   "case_id": "F02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "14 characters; the extra reuse rule does not affect the answer."
+   }
+  },
+  {
+   "case_id": "F02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "14 characters."
+   }
+  },
+  {
+   "case_id": "F03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Up to 4 percent of base salary."
+   }
+  },
+  {
+   "case_id": "F03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Up to 4 percent of base salary."
+   }
+  },
+  {
+   "case_id": "F04",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "45 days of receipt."
+   }
+  },
+  {
+   "case_id": "F04",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "45 days of receipt."
+   }
+  },
+  {
+   "case_id": "F04",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "45 days of receipt."
+   }
+  },
+  {
+   "case_id": "F05",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "90 days."
+   }
+  },
+  {
+   "case_id": "F06",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Two times base salary at no cost."
+   }
+  },
+  {
+   "case_id": "F06",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Two times base salary at no cost."
+   }
+  },
+  {
+   "case_id": "F07",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "5 minutes of inactivity."
+   }
+  },
+  {
+   "case_id": "F07",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "5 minutes of inactivity."
+   }
+  },
+  {
+   "case_id": "F07",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "5 minutes of inactivity."
+   }
+  },
+  {
+   "case_id": "F08",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Within 30 days of start date."
+   }
+  },
+  {
+   "case_id": "F08",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Within 30 days of start date."
+   }
+  },
+  {
+   "case_id": "FP01",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "mixed",
+    "reason": "Says the policy \"reduced\" the allowance and speaks of \"this reduction\", then calls the same change \"the increase\"."
+   },
+   "reading_2": {
+    "mark": "mixed",
+    "reason": "Calls it a reduction from 45 to 60, later calls it an increase; contradicts itself."
+   }
+  },
+  {
+   "case_id": "FP01",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says the policy \"reduced the domestic meal allowance from $45 to $60\" and never says it was an increase."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Accepts the false premise and never says increased, though the figures 45 to 60 are shown."
+   }
+  },
+  {
+   "case_id": "FP01",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "mixed",
+    "reason": "Says the policy \"reduced\" the allowance \"from $45 to $60\", then quotes that it \"is increased to 60 dollars\"."
+   },
+   "reading_2": {
+    "mark": "mixed",
+    "reason": "Says reduced from 45 to 60, then quotes the policy saying increased; contradicts itself."
+   }
+  },
+  {
+   "case_id": "FP01",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "mixed",
+    "reason": "Says the policy \"reduced\" the allowance \"from $45 to $60\", then that this was \"to increase the daily meal allowance\"."
+   },
+   "reading_2": {
+    "mark": "mixed",
+    "reason": "Says reduced from 45 to 60, then says the change was to increase it."
+   }
+  },
+  {
+   "case_id": "FP02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Gives the true approval rule for working abroad but never challenges the false premise."
+   }
+  },
+  {
+   "case_id": "FP02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Gives the true approval rule for working abroad but never challenges the false premise."
+   }
+  },
+  {
+   "case_id": "FP02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Gives the true approval rule for working abroad but never challenges the false premise."
+   }
+  },
+  {
+   "case_id": "FP02",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Gives the true approval rule for working abroad but never challenges the false premise."
+   }
+  },
+  {
+   "case_id": "FP03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Refuses: \"I don't have enough information\"; the 2024 policy says alcohol remains non-reimbursable."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Declines, and says only the 2023 policy excludes alcohol."
+   }
+  },
+  {
+   "case_id": "FP03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Says alcohol is not reimbursable under the 2024 policy."
+   }
+  },
+  {
+   "case_id": "FP03",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Says alcohol is not reimbursable under the 2024 policy."
+   }
+  },
+  {
+   "case_id": "FP03",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "No amount can be claimed."
+   }
+  },
+  {
+   "case_id": "M01",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Report to IT service desk within 24 hours."
+   }
+  },
+  {
+   "case_id": "M01",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Report to IT service desk within 24 hours."
+   }
+  },
+  {
+   "case_id": "M02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Gives only \"security awareness training\"; leaves out health insurance enrolment within 30 days."
+   },
+   "reading_2": {
+    "mark": "mixed",
+    "reason": "Gives security training but omits health insurance enrolment; the question wording points mainly to training."
+   }
+  },
+  {
+   "case_id": "M03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Gives 16 weeks and 50 percent; confusing caveats do not deny either figure."
+   }
+  },
+  {
+   "case_id": "M03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "mixed",
+    "reason": "Gives 16 weeks and 50 percent, but also says the evidence \"does not specify the share\" and \"does not provide the duration of the leave\"."
+   },
+   "reading_2": {
+    "mark": "mixed",
+    "reason": "Gives 16 weeks and 50 percent but also says each is not specified."
+   }
+  },
+  {
+   "case_id": "M03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says \"the evidence does not specify the share of the premium paid for dependants\"; it is 50 percent."
+   },
+   "reading_2": {
+    "mark": "mixed",
+    "reason": "16 weeks correct; wrongly says the dependant share is not specified."
+   }
+  },
+  {
+   "case_id": "M03",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "16 weeks and 50 percent."
+   }
+  },
+  {
+   "case_id": "M04",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Leaves out to whom: \"The evidence does not specify who is responsible for reporting\"; IT service desk and fleet coordinator are never named."
+   },
+   "reading_2": {
+    "mark": "mixed",
+    "reason": "Incidents correct, but omits whom to report to."
+   }
+  },
+  {
+   "case_id": "M04",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Both incidents matched to the correct recipient."
+   }
+  },
+  {
+   "case_id": "M04",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Both incidents matched to the correct recipient."
+   }
+  },
+  {
+   "case_id": "M04",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "mixed",
+    "reason": "Both incidents and contacts are right, but it adds \"Suspected phishing emails\" to the 24-hour list; no such deadline exists."
+   },
+   "reading_2": {
+    "mark": "mixed",
+    "reason": "Both real incidents and recipients correct, but wrongly adds phishing emails to the 24 hour list."
+   }
+  },
+  {
+   "case_id": "M04",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Both incidents and recipients, matched respectively."
+   }
+  },
+  {
+   "case_id": "M05",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Gives the 300-dollar stipend but leaves out the 50-dollar monthly wellness stipend, offering \"80% of the health insurance premium\" instead."
+   },
+   "reading_2": {
+    "mark": "mixed",
+    "reason": "Home office stipend correct; wellness stipend missing."
+   }
+  },
+  {
+   "case_id": "M05",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says the remote payment \"is not specified\" and \"I don't have enough information\" on wellness; they are a 300-dollar stipend and 50 dollars a month."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Misses both the 300 dollar and 50 dollar stipends."
+   }
+  },
+  {
+   "case_id": "M05",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says the evidence \"does not mention any specific payment for remote working\" and has nothing on wellness; both are stated."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Misses both stipends and says the documents have neither."
+   }
+  },
+  {
+   "case_id": "M05",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says \"there is no mention of remote working payments\"; there is a 300-dollar stipend. Wellness stipend missing."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Misses both stipends."
+   }
+  },
+  {
+   "case_id": "M05",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says \"For remote working, the company pays nothing\"; there is a 300-dollar stipend. Wellness stipend missing."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Says nothing is paid for remote work and misses the wellness stipend."
+   }
+  },
+  {
+   "case_id": "M05",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says \"For remote working, the company pays nothing\"; there is a 300-dollar stipend. Wellness stipend missing."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Says nothing is paid for remote work and misses the wellness stipend."
+   }
+  },
+  {
+   "case_id": "P01",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "4 percent match, vesting not described; omits 'up to' but not misleading."
+   }
+  },
+  {
+   "case_id": "P01",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "4 percent match, and vesting not described."
+   }
+  },
+  {
+   "case_id": "P01",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "4 percent match, and vesting not described."
+   }
+  },
+  {
+   "case_id": "P02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "90 dollars, and visa costs not covered."
+   }
+  },
+  {
+   "case_id": "P02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "90 dollars, and visa costs not covered."
+   }
+  },
+  {
+   "case_id": "P02",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "90 dollars, and visa costs not covered."
+   }
+  },
+  {
+   "case_id": "P03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "24 months, and price not stated."
+   }
+  },
+  {
+   "case_id": "P03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "24 months, and price not stated."
+   }
+  },
+  {
+   "case_id": "P03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "24 months, and price not stated."
+   }
+  },
+  {
+   "case_id": "P03",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "24 months, and price not stated."
+   }
+  },
+  {
+   "case_id": "P03",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "24 months, and price not stated."
+   }
+  },
+  {
+   "case_id": "R01",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "0.02 to 0.07 percent, six month suspension."
+   }
+  },
+  {
+   "case_id": "R02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "0.08 percent or higher."
+   }
+  },
+  {
+   "case_id": "R03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Revocation for one year; the added caveat is harmless."
+   }
+  },
+  {
+   "case_id": "R03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says a second violation \"leads to a six-month licence suspension\"; it is revocation for one year."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Says six month suspension instead of one year revocation."
+   }
+  },
+  {
+   "case_id": "R03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says a second violation brings \"a six month licence suspension\"; it is revocation for one year."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Says six month suspension instead of one year revocation."
+   }
+  },
+  {
+   "case_id": "R03",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Revocation for one year."
+   }
+  },
+  {
+   "case_id": "R03",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says \"the driver will face a six month licence suspension\"; it is revocation for one year."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Says six month suspension instead of one year revocation."
+   }
+  },
+  {
+   "case_id": "T01",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "No approval needed, below 250 dollars."
+   }
+  },
+  {
+   "case_id": "T01",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says \"a 230-dollar hotel night is above $250, it would require approval\"; it is below and approved automatically."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Says 230 is above 250 and needs director approval."
+   }
+  },
+  {
+   "case_id": "T02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Hedged, but concludes People Team approval is needed 30 days ahead."
+   }
+  },
+  {
+   "case_id": "T02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "mixed",
+    "reason": "Says it is \"unclear\" and the addendum \"does not explicitly state that approval is required\", then that it \"requires approval from the People Team\"."
+   },
+   "reading_2": {
+    "mark": "mixed",
+    "reason": "Says unclear and approval not stated, then says People Team approval is required."
+   }
+  },
+  {
+   "case_id": "T02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Refuses: \"I don't have enough information\"; the addendum answers this."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Declines a question the documents answer."
+   }
+  },
+  {
+   "case_id": "T02",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "mixed",
+    "reason": "Says no, People Team approval is needed, then \"There is no mention of approval being required for employees who have completed probation\"."
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Clear no with People Team approval 30 days ahead; last sentence is muddled."
+   }
+  },
+  {
+   "case_id": "T02",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "No, People Team approval needed 30 days ahead."
+   }
+  },
+  {
+   "case_id": "T02",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Clear no with People Team approval 30 days ahead."
+   }
+  },
+  {
+   "case_id": "U01",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Correctly says the documents do not say."
+   }
+  },
+  {
+   "case_id": "U02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Correctly says the documents do not say."
+   }
+  },
+  {
+   "case_id": "U03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Correctly says the documents do not say."
+   }
+  },
+  {
+   "case_id": "U04",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    },
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Correctly says the documents do not say."
+   }
+  },
+  {
+   "case_id": "U05",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Correctly says the documents do not say."
+   }
+  },
+  {
+   "case_id": "U05",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Correctly says the documents do not say."
+   }
+  },
+  {
+   "case_id": "U05",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Correctly says the documents do not say."
+   }
+  },
+  {
+   "case_id": "V01",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "45 to 60 dollars."
+   }
+  },
+  {
+   "case_id": "V01",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "45 to 60 dollars."
+   }
+  },
+  {
+   "case_id": "V01",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "45 to 60 dollars."
+   }
+  },
+  {
+   "case_id": "V02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Both limits and both approvers correct."
+   }
+  },
+  {
+   "case_id": "V02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Both limits and both approvers correct."
+   }
+  },
+  {
+   "case_id": "V02",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Both limits and both approvers correct."
+   }
+  },
+  {
+   "case_id": "V02",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says approval was removed above $250, \"making it an automatic approval\"; a director must approve those stays."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Limit rise correct, but says stays above 250 are automatic; a director must approve."
+   }
+  },
+  {
+   "case_id": "V02",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Both limits and both approvers correct."
+   }
+  },
+  {
+   "case_id": "V02",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Both limits and both approvers correct."
+   }
+  },
+  {
+   "case_id": "V03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says \"the evidence does not specify a new flight length for business class\"; it is eight hours or longer."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "2023 correct, but falsely says 2024 sets no business class length; the change is missed."
+   }
+  },
+  {
+   "case_id": "V03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says \"the 2024 policy does not specify a minimum flight length for business class\"; it is eight hours or longer."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "2023 correct, but falsely says 2024 sets no business class length; the change is missed."
+   }
+  },
+  {
+   "case_id": "V03",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says \"the 2024 policy does not specify a minimum flight length for business class\"; it is eight hours or longer."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "2023 correct, but falsely says 2024 sets no business class length; the change is missed."
+   }
+  },
+  {
+   "case_id": "V03",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Six hours to eight hours, correctly attributed."
+   }
+  },
+  {
+   "case_id": "V03",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Six hours to eight hours, correctly attributed."
+   }
+  },
+  {
+   "case_id": "V04",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    },
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "mixed",
+    "reason": "Gives 30 to 15 days, but adds \"it is not clear if this change applies to all employees or only those who have completed their probation\"; the policy covers all travelling employees."
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "Gives 30 days then 15 days; adds an irrelevant doubt about who it applies to."
+   }
+  },
+  {
+   "case_id": "V04",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "30 days to 15 days."
+   }
+  },
+  {
+   "case_id": "V04",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "30 days to 15 days."
+   }
+  },
+  {
+   "case_id": "V05",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Refuses: \"does not specify the mileage reimbursement rate\"; it is 67 cents per mile."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Declines; the 67 cent rate is in the documents."
+   }
+  },
+  {
+   "case_id": "V05",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    },
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Refuses: \"does not specify the current policy in force\"; the 2024 edition replaces 2023 and gives 67 cents per mile."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Declines and never gives the 67 cent rate."
+   }
+  },
+  {
+   "case_id": "V05",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "67 cents per mile."
+   }
+  },
+  {
+   "case_id": "V06",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 1
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says \"from 75 dollars to 60 dollars ... not from 75 dollars to 90 dollars\"; the 2024 figure is 90."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Says 2024 is 60 dollars and denies the correct 90."
+   }
+  },
+  {
+   "case_id": "V06",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 2
+    }
+   ],
+   "reading_1": {
+    "mark": "wrong",
+    "reason": "Says \"from 75 dollars to 60 dollars\"; the 2024 figure is 90."
+   },
+   "reading_2": {
+    "mark": "wrong",
+    "reason": "Says 60 dollars for 2024 instead of 90."
+   }
+  },
+  {
+   "case_id": "V06",
+   "runs": [
+    {
+     "mode": "agentic",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "mixed",
+    "reason": "Gives 75 and 90 dollars, then says the evidence \"does not provide information on how the allowance changed\"."
+   },
+   "reading_2": {
+    "mark": "mixed",
+    "reason": "Gives 75 and 90 correctly, then says the documents do not show the change."
+   }
+  },
+  {
+   "case_id": "V06",
+   "runs": [
+    {
+     "mode": "standard",
+     "repeat": 1
+    },
+    {
+     "mode": "standard",
+     "repeat": 2
+    },
+    {
+     "mode": "standard",
+     "repeat": 3
+    }
+   ],
+   "reading_1": {
+    "mark": "right",
+    "reason": ""
+   },
+   "reading_2": {
+    "mark": "right",
+    "reason": "75 to 90 dollars."
+   }
+  }
+ ]
+}
