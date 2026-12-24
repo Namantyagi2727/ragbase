@@ -245,10 +245,14 @@ shown first:
   was also fixed on these same questions, so they are not a fresh test of it.
 - The agent cost more: 3.4 times the model calls, and about twice the time at
   the median (1.82 s against 0.82 s).
-- By category, the agent is ahead only on conflicting-information questions,
-  and only by the keyword check (11 of 12 against 9). That lead comes from
-  C02, where its two passing answers contradict themselves. Both readings put
-  Standard RAG ahead there. The categories are too small to name a winner.
+- The categories are too small to name a winner. The agent is ahead in two of
+  them, each in only one of the five scorings above:
+  - Conflicting information, by the keyword check (11 of 12 against 9). That
+    lead comes from C02, where its two passing answers contradict themselves.
+    Both readings put Standard RAG ahead there.
+  - Multi-document questions, in the second reading if partly right answers
+    count as right (13 of 15 against 12). The other four scorings put Standard
+    RAG ahead there.
 - **The evaluation found an agent defect**: comparison questions searched
   documents in alphabetical order. After the fix, in a separately labelled
   run scored with the same final scorer, Agentic RAG's keyword-proxy
