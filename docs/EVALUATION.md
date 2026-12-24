@@ -41,7 +41,7 @@ behavior.
 | Metric | Unit | Denominator per system |
 |---|---|---|
 | **Correct (keyword proxy)** — every reviewed required fact present and no known-wrong statement (including inconsistent before/after figures on comparison questions); for unanswerable questions, a refusal; for partially answerable ones, the available facts plus a statement that the rest is missing | Per response | 126 |
-| **Read as right** — a language model read the answer against the source documents and marked it right, mixed (the right answer is there, but contradicted) or wrong; done twice | Per response | 126; the original code's answers were not read |
+| **Read as right** — a language model read the answer against the source documents and marked it right, partly right or wrong; done twice ([details](#keyword-scores-and-two-readings)) | Per response | 126; the original code's answers were not read |
 | **Wrongly declined** — a full refusal to a fully answerable question | Per response | 102 (34 questions × 3) |
 | **Correctly declined** — a refusal to an unanswerable question | Per response | 15 (5 × 3) |
 | **Expected evidence among the first 5 passages** — share of the question's expected evidence passages (matched by text and source document) found among the first five passages each system retrieved, in retrieval order. A fixed budget for comparability: the complex Agentic route can gather more passages (see above), which this metric does not count | Per response, then mean | 111 (37 questions with expected evidence × 3) |
@@ -95,33 +95,50 @@ was scored. The Original code's answers were not read.
 gave the same mark to 119 of the 125 answers. They were added after the keyword
 scores were known, so they were not part of the original plan.
 
-| Scored by | Answers that contradict themselves | Agentic | Standard | Difference in points (95% range) | Questions only Agentic / only Standard got right | Exact test |
+An answer is **partly right** when the right answer is there, but it is
+contradicted, incomplete or mixed with something false. The readings file calls
+this mark "mixed". The table counts these answers both ways, as wrong and as
+right.
+
+The notes that the agent adds after an answer (lines starting with ">") were
+left out of both readings. Some of them warn that a statement could not be
+confirmed.
+
+| Scored by | Partly right answers | Agentic | Standard | Difference in points (95% range) | Questions only Agentic / only Standard got right | Exact test |
 |---|---|---|---|---|---|---|
 | Keyword check | not detected | 99/126 | 104/126 | -4.0 (-11.1 to +2.4) | 1 / 2 | 1.000 |
-| First reading | count as right | 99/126 | 113/126 | -11.1 (-21.4 to -1.6) | 1 / 5 | 0.219 |
-| Second reading | count as right | 105/126 | 116/126 | -8.7 (-19.0 to +0.8) | 1 / 5 | 0.219 |
 | First reading | count as wrong | 89/126 | 107/126 | -14.3 (-24.6 to -5.6) | 0 / 8 | 0.008 |
 | Second reading | count as wrong | 91/126 | 108/126 | -13.5 (-23.8 to -4.8) | 0 / 7 | 0.016 |
+| First reading | count as right | 99/126 | 113/126 | -11.1 (-21.4 to -1.6) | 1 / 5 | 0.219 |
+| Second reading | count as right | 105/126 | 116/126 | -8.7 (-19.0 to +0.8) | 1 / 5 | 0.219 |
 
 - **Difference** is Agentic minus Standard, averaged over the 42 questions. The
   95% range comes from redrawing the questions 100,000 times.
 - **Questions only one got right** compares the result in most of the three
   runs. The **exact test** asks how often a split at least this uneven would
   happen by chance (a two-sided sign test).
+- On this page, a gap is **clear** only if, in both readings, the 95% range
+  leaves out zero and the exact test is below 0.05.
 
 What the table shows:
 
 - **All five rows point the same way**: the agent got fewer answers right.
-- **How clear the gap is depends on the contradictions.** If they count as
-  wrong, both ranges exclude zero and the exact test gives 0.008 and 0.016. If
-  they count as right, the gap isn't clear: one of the two ranges includes
-  zero, and the exact test gives 0.219 both times.
-- **By the keyword check alone the gap isn't clear either.** Only Agentic RAG
-  was scored right on C02, and only Standard RAG on V05 and V06.
+- **How clear the gap is depends on how partly right answers are counted.** If
+  they count as wrong, the gap is clear: both ranges leave out zero, and the
+  exact test gives 0.008 and 0.016. If they count as right, it isn't: one of
+  the two ranges includes zero, and the exact test gives 0.219 both times.
+- **The keyword check alone doesn't separate the two.** Its range includes zero
+  and its exact test gives 1.000. Only Agentic RAG was scored right on C02, and
+  only Standard RAG on V05 and V06.
+- **The two readings treated incomplete answers differently.** Nine responses
+  (all six on M02, and one agent response each on M03, M04 and M05) are wrong
+  in the first reading and partly right in the second. That is why the two
+  readings differ in the "count as right" rows.
 - **C02 is the agent's only win, and it rests on contradictions.** One of its
   passing answers says someone in probation is not allowed to work remotely at
   all and then gives two days. The other gives two days and then calls the
-  limit unclear. If contradictions count as wrong, the agent wins no question.
+  limit unclear. If partly right answers count as
+  wrong, the agent wins no question.
 
 ### Wrong answers that the keyword check passed
 
@@ -131,11 +148,13 @@ passed no Standard answer that either reading marks wrong.
 | Question | Agent runs | What the agent said | What the documents say |
 |---|---|---|---|
 | C04: do the two travel policies agree on when receipts are required? | 3 of 3 | They "do not agree" | They agree: above 25 dollars in both |
-| V03: how did the flight length for business class change? | 3 of 3 | The 2024 policy does not specify one | Eight hours or longer in 2024 |
-| FP03: how much alcohol can be claimed per day? | 2 of 3 | "I don't have enough information" | None: alcohol is not reimbursable |
+| V03: how did the flight length for business class change? | 3 of 3 | The 2024 policy does not specify one. They also say that economy is required for flights under eight hours | Eight hours or longer in 2024 |
+| FP03: how much alcohol can be claimed per day under the 2024 policy? | 2 of 3 | "I don't have enough information". They also say that alcohol is not reimbursable under the 2023 policy | None: alcohol is not reimbursable in 2024 either |
 
 It also failed twelve answers that both readings mark right: six from each
-approach, on FP02 and M01.
+approach, on FP02 and M01. The six FP02 answers give the right approval rule,
+but none says that the question's premise is wrong, which the reviewed answer
+asks for.
 
 The keyword scores have not been changed. Every mark, with reasons, is in
 [`evals/published/2026-10-15_llama3.2-3b_readings.json`](../evals/published/2026-10-15_llama3.2-3b_readings.json).
@@ -162,8 +181,8 @@ Categories are small (two to eight questions), so one question moves a
 category score noticeably.
 
 The same categories by keyword check and by reading, as the number of responses
-right. For the readings, the first number counts answers that contradict
-themselves as wrong, and the number in brackets counts them as right:
+right. For the readings, the first number counts partly right answers
+as wrong, and the number in brackets counts them as right:
 
 | Category (responses per approach) | Standard: keywords | First reading | Second reading | Agentic: keywords | First reading | Second reading |
 |---|---|---|---|---|---|---|
