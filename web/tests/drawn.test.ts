@@ -118,7 +118,8 @@ test("the score table has all five scorings, as python -m evals.readings prints 
 test("the results open with the finding and say who scored the answers", () => {
   const view = plain(renderToStaticMarkup(createElement(ResultsView, { data: read("results.json") as ResultsData, races, repo: "repo" })));
   assert.ok(view.startsWith("On these 42 questions the agent got fewer right than one search, and took about twice as long"));
-  for (const words of ["A language model read", "No person marked all the answers", "a language model can be wrong too",
-    "wrong in most of its 3 runs, by the first reading, with answers that contradict themselves counted as wrong.",
+  for (const words of ["A language model read", "No person marked all the answers", "the notes the agent adds after an answer were left out",
+    "The readings were added after the keyword scores were known.", "Partly right means", "a language model can be wrong too",
+    "wrong in most of its 3 runs, by the first reading, with partly right answers counted as wrong.",
     "It passed 8 of the agent's answers and 0 of the single search's that both readings found wrong."]) assert.ok(view.includes(words), words);
 });

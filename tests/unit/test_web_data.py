@@ -218,8 +218,8 @@ def test_sentence_splitting(text, expected):
 def test_benchmark_figures_match_the_first_reading():
     b = DATA["benchmark"]
     assert (b["questions"], b["repeats"]) == (42, 3)
-    assert b["verdict"] == {"winner": "standard", "clearIfContradictionsWrong": "standard",
-                            "clearIfContradictionsRight": None}
+    assert b["verdict"] == {"winner": "standard", "clearIfPartlyRightIsWrong": "standard",
+                            "clearIfPartlyRightIsRight": None}
     assert b["approaches"] == {
         "standard": {"answers": 126, "correct": 107, "medianSeconds": 0.817, "modelCalls": 1.0},
         "agentic": {"answers": 126, "correct": 89, "medianSeconds": 1.824, "modelCalls": 3.4}}
@@ -250,13 +250,21 @@ def test_every_question_keeps_its_own_text_and_category():
 
 
 def test_the_scorings_are_the_published_ones():
-    """All five come from evals.readings, and the page's own is the first reading with contradictions wrong."""
+    """All five come from evals.readings, in the page's order, with the first reading marked as its own."""
     scorings = RESULTS["results"][0]["scorings"]
     counts = {None: None, "right": True, "wrong": False}
-    assert [(s["scoredBy"], counts[s["contradictionsCount"]], s["right"], s["difference"], s["low"], s["high"])
-            for s in scorings] == [(s["scored_by"], s["mixed_counts"], s["right"], round(s["difference"], 3), s["low"],
-                                    s["high"]) for s in rd.summary()]
-    assert [(s["scoredBy"], s["contradictionsCount"]) for s in scorings if s["shown"]] == [("reading_1", "wrong")]
+    published = {(s["scored_by"], s["mixed_counts"]): s for s in rd.summary()}
+    for s in scorings:
+        source = published[s["scoredBy"], counts[s["partlyRightCounts"]]]
+        assert s["difference"] == round(source["difference"], 3)
+        assert all(s[key] == source[key] for key in ("right", "low", "high", "p"))
+    assert [(s["scoredBy"], s["partlyRightCounts"]) for s in scorings] == [
+        ("keywords", None), ("reading_1", "wrong"), ("reading_2", "wrong"), ("reading_1", "right"), ("reading_2", "right")]
+    assert [(s["scoredBy"], s["partlyRightCounts"]) for s in scorings if s["shown"]] == [("reading_1", "wrong")]
+
+
+def test_the_order_of_the_scorings_does_not_change_the_files():
+    assert export_web_data.build_result(SAVED, READINGS, rd.summary()[::-1]) == RESULTS["results"][0]
 
 
 def _marks(case_id: str, mode: str) -> list[tuple[str, str, bool]]:
@@ -286,12 +294,13 @@ def test_the_keyword_check_passed_eight_agent_answers_that_both_readings_found_w
     assert RESULTS["results"][0]["keywordsPassedWrong"] == passed == {"standard": 0, "agentic": 8}
 
 
-def _scorings(wrong: list[tuple[float, float]], right: list[tuple[float, float]]) -> list[dict]:
-    """Made-up ranges for both readings, with contradictions counted as wrong and then as right."""
-    return [{"scored_by": "keywords", "mixed_counts": None, "difference": 0.5, "low": 0.4, "high": 0.6},
-            *({"scored_by": reading, "mixed_counts": mixed, "difference": (low + high) / 2, "low": low, "high": high}
+def _scorings(wrong: list[tuple], right: list[tuple]) -> list[dict]:
+    """Made-up ranges (and exact tests, 0.01 if left out) for both readings: partly right as wrong, then as right."""
+    return [{"scored_by": "keywords", "mixed_counts": None, "difference": 0.5, "low": 0.4, "high": 0.6, "p": 0.001},
+            *({"scored_by": reading, "mixed_counts": mixed, "difference": (low + high) / 2, "low": low, "high": high,
+               "p": p[0] if p else 0.01}
               for mixed, ranges in ((False, wrong), (True, right))
-              for reading, (low, high) in zip(rd.READING_IDS, ranges, strict=True))]
+              for reading, (low, high, *p) in zip(rd.READING_IDS, ranges, strict=True))]
 
 
 FEWER, UNCLEAR_FEWER, TOUCHES = (-0.2, -0.05), (-0.2, 0.05), (-0.2, 0.0)
@@ -308,11 +317,15 @@ MORE, UNCLEAR_MORE = (0.05, 0.2), (-0.05, 0.2)
     ([FEWER, MORE], [FEWER, MORE], None, None, None),
     ([FEWER, FEWER], [MORE, MORE], None, "standard", "agentic"),
     ([FEWER, FEWER], [UNCLEAR_FEWER, UNCLEAR_MORE], None, "standard", None),  # one reading points the other way
-    ([(0.0, 0.0)] * 2, [(0.0, 0.0)] * 2, None, None, None),
+    ([(0.0, 0.0, None)] * 2, [(0.0, 0.0, None)] * 2, None, None, None),
+    # The ranges leave out zero, but the exact test doesn't agree, in both readings or in one, or has nothing to test.
+    ([(*FEWER, 0.2)] * 2, [(*FEWER, 0.2)] * 2, None, None, None),
+    ([FEWER, FEWER], [FEWER, (*FEWER, 0.05)], "standard", "standard", None),
+    ([(*MORE, None), MORE], [MORE, (*MORE, 0.049)], "agentic", None, "agentic"),
 ])
 def test_a_winner_needs_a_clear_gap_in_both_readings(wrong, right, winner, if_wrong, if_right):
     assert export_web_data.verdict(_scorings(wrong, right)) == {
-        "winner": winner, "clearIfContradictionsWrong": if_wrong, "clearIfContradictionsRight": if_right}
+        "winner": winner, "clearIfPartlyRightIsWrong": if_wrong, "clearIfPartlyRightIsRight": if_right}
 
 
 def test_a_verdict_without_both_readings_stops_the_export():

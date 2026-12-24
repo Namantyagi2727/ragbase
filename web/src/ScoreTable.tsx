@@ -18,7 +18,7 @@ export function ScoreTable({ scorings, approaches }: { scorings: Scoring[]; appr
       </thead>
       {scoringGroups(scorings).map(({ count, rows }) => (
         <tbody key={count}>
-          {count && <tr className="counted"><th scope="rowgroup" colSpan={approaches.length + 2}>Self-contradicting answers count as {count}</th></tr>}
+          {count && <tr className="counted"><th scope="rowgroup" colSpan={approaches.length + 2}>Partly right answers count as {count}</th></tr>}
           {rows.map((s) => (
             <tr key={s.scoredBy}>
               <th scope="row">{s.name}{s.shown && ", used here"}</th>

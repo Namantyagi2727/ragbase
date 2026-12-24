@@ -9,15 +9,19 @@ interface Props { data: ResultsData; races: string[]; repo: string }
 
 export function ResultsView({ data, races, repo }: Props) {
   const [table, setTable] = useState(false);
-  const scores = useRef<HTMLElement>(null);
+  const scores = useRef<HTMLHeadingElement>(null);
   const { approaches } = data;
   const result = data.results[0]!;
   const groups = groupQuestions(result, approaches);
   const sizes = groups.map((g) => g.questions.length);
   const scoring = shownScoring(result.scorings);
   const passed = result.keywordsPassedWrong;
-  // The browser can't find the scores by itself when the page opens there, because they aren't drawn yet.
-  useEffect(() => { if (location.hash === "#scores") scores.current?.scrollIntoView(); }, []);
+  // The browser can't find the scores by itself when the view opens there, because they aren't drawn yet.
+  useEffect(() => {
+    if (location.hash !== "#scores") return;
+    scores.current?.scrollIntoView();
+    scores.current?.focus({ preventScroll: true });
+  }, []);
   return (
     <>
       <div className="intro finding">
@@ -42,21 +46,21 @@ export function ResultsView({ data, races, repo }: Props) {
       </div>
       {table ? <NumbersTable result={result} groups={groups} approaches={approaches} />
         : <WaitChart groups={groups} approaches={approaches} races={races} />}
-      <section id="scores" className="about scoring" ref={scores} tabIndex={-1} aria-labelledby="scores-title">
-        <h2 id="scores-title">How the answers were scored</h2>
+      <section className="about scoring" aria-labelledby="scores">
+        <h2 id="scores" ref={scores} tabIndex={-1}>How the answers were scored</h2>
         <p>
           A language model read each different answer against the documents, twice, in separate readings. It wasn't told which
-          approach wrote an answer or how the keyword check had scored it. No person marked all the answers, and a language
-          model can be wrong too.
+          approach wrote an answer or how the keyword check had scored it, and the notes the agent adds after an answer were
+          left out. No person marked all the answers, and a language model can be wrong too.
         </p>
         <p>
-          Some answers contradict themselves: the right answer is there, but so is something that conflicts with it or is
-          importantly false. The table counts them both ways. A gap is clear only when the likely ranges of both readings
-          leave out zero.
+          Partly right means that the right answer is there, but it is contradicted, incomplete or mixed with something
+          false. The table counts those answers both ways. A gap is clear only if both readings pass two tests: the likely
+          range leaves out zero, and an exact test puts the odds of a split this uneven by chance below 5 in 100.
         </p>
         <ScoreTable scorings={result.scorings} approaches={approaches} />
         <p>
-          The keyword check only looks for expected facts and known mistakes. It passed {passed.agentic} of the agent's answers
+          The readings were added after the keyword scores were known. The keyword check only looks for expected facts and known mistakes. It passed {passed.agentic} of the agent's answers
           and {passed.standard} of the single search's that both readings found wrong. The likely range is a 95% range from
           redrawing the questions at random. It doesn't cover scoring mistakes.
         </p>

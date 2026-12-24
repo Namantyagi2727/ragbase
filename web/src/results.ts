@@ -70,14 +70,13 @@ export function answer(test: { verdict: Verdict; approaches: Record<string, Figu
     : `${where} there was no clear difference in right answers, and the agent ${took}`;
 }
 
-/** How far the verdict depends on the way answers that contradict themselves are counted. */
-export function clearSentence({ winner, clearIfContradictionsWrong: wrong, clearIfContradictionsRight: right }: Verdict): string {
-  if (!wrong && !right) return "However answers that contradict themselves are counted, the two readings don't both show a clear gap.";
-  if (!winner) return "The readings point different ways, depending on how answers that contradict themselves are counted.";
-  if (wrong && right) return "However answers that contradict themselves are counted, both readings show a clear gap.";
+/** How far the verdict depends on the way partly right answers are counted. */
+export function clearSentence({ winner, clearIfPartlyRightIsWrong: wrong, clearIfPartlyRightIsRight: right }: Verdict): string {
+  if (!wrong && !right) return "However partly right answers are counted, the two readings don't both show a clear gap.";
+  if (!winner) return "The readings point different ways, depending on how partly right answers are counted.";
+  if (wrong && right) return "However partly right answers are counted, both readings show a clear gap.";
   const [clear, unclear] = wrong ? ["wrong", "right"] : ["right", "wrong"];
-  return `If answers that contradict themselves count as ${clear}, both readings show a clear gap. If they count as ${
-    unclear}, the gap isn't clear.`;
+  return `If partly right answers count as ${clear}, both readings show a clear gap. If they count as ${unclear}, the gap isn't clear.`;
 }
 
 /** Percentage points with a sign: -0.135 is "\u221213.5". */
@@ -90,17 +89,17 @@ const SCORED_BY: Record<Scoring["scoredBy"], string> = {
   keywords: "Keyword check", reading_1: "First reading", reading_2: "Second reading",
 };
 
-/** The scorings in the order of the page: the keyword check, then the readings with contradictions wrong, then right. */
-export function scoringGroups(scorings: Scoring[]): { count: Scoring["contradictionsCount"]; rows: (Scoring & { name: string })[] }[] {
+/** The scorings in the order of the page: the keyword check, then the readings with partly right answers wrong, then right. */
+export function scoringGroups(scorings: Scoring[]): { count: Scoring["partlyRightCounts"]; rows: (Scoring & { name: string })[] }[] {
   return ([null, "wrong", "right"] as const).map((count) => ({
-    count, rows: scorings.filter((s) => s.contradictionsCount === count).map((s) => ({ ...s, name: SCORED_BY[s.scoredBy] })),
+    count, rows: scorings.filter((s) => s.partlyRightCounts === count).map((s) => ({ ...s, name: SCORED_BY[s.scoredBy] })),
   }));
 }
 
 /** The scoring behind the chart and the numbers table, for the end of a sentence. */
 export function shownScoring(scorings: Scoring[]): string {
-  const { scoredBy, contradictionsCount: count } = scorings.find((s) => s.shown)!;
-  return `the ${SCORED_BY[scoredBy].toLowerCase()}${count ? `, with answers that contradict themselves counted as ${count}` : ""}`;
+  const { scoredBy, partlyRightCounts: count } = scorings.find((s) => s.shown)!;
+  return `the ${SCORED_BY[scoredBy].toLowerCase()}${count ? `, with partly right answers counted as ${count}` : ""}`;
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -112,14 +111,14 @@ export function timeSentence({ approaches: { agentic, standard } }: { approaches
 }
 
 function describeTally({ right, mixed, wrong }: Tally): string {
-  return [right && `${right} right`, mixed && count(mixed, "contradicts itself", "contradict themselves"), wrong && `${wrong} wrong`]
+  return [right && `${right} right`, mixed && `${mixed} partly right`, wrong && `${wrong} wrong`]
     .filter(Boolean).join(", ");
 }
 
-/** What each scoring made of an approach's runs, when they disagree on any of them. */
+/** What each scoring made of an approach's runs, when they disagree or when any run is partly right. */
 export function disagreement({ marks: { keywords, reading_1: first, reading_2: second } }: QuestionFigures): string | undefined {
   const [one, two] = [describeTally(first), describeTally(second)];
-  if (one === two && keywords.right === first.right) return undefined;
+  if (one === two && keywords.right === first.right && !first.mixed) return undefined;
   return `${one === two ? `Both readings: ${one}` : `First reading: ${one}. Second reading: ${two}`}. Keyword check: ${describeTally(keywords)}.`;
 }
 

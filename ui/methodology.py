@@ -47,8 +47,9 @@ Agentic RAG used the updated hybrid retriever and fixed seeds.
 
 - On these questions the agent got **fewer answers right** than the single
   search (Standard RAG). The keyword check and both readings point the same way.
-- How clear the gap is depends on how answers that contradict themselves are
-  counted. It is clear in both readings if they count as wrong, and not clear
+- How clear the gap is depends on how partly right answers are counted: those
+  where the right answer is there, but it is contradicted, incomplete or mixed
+  with something false. It is clear in both readings if they count as wrong, and not clear
   if they count as right.
 - The keyword check passed some agent answers that both readings mark as
   wrong. For example, the agent said that two policies disagree about receipts

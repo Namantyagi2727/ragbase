@@ -85,7 +85,8 @@ the trace shows both policies were searched:
 - Say "recorded" for anything shown on the public showcase.
 - Say that on these 42 questions the agent got fewer answers right than the
   single search, and took about twice as long. Add that how clear the gap is
-  depends on how answers that contradict themselves are counted.
+  depends on how partly right answers are counted: those where the right answer
+  is there, but contradicted, incomplete or mixed with something false.
 - Don't turn that into a general claim: it is one small model, one machine and
   42 questions, and the agent was fixed on these same questions.
 - Say how a correctness figure was scored: by the keyword check, or by a

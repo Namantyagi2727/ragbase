@@ -6,8 +6,9 @@ evals/readings.py — Compare the keyword check with the two readings of the pub
 The keyword check looks for expected facts and known-wrong statements, so it can pass an answer that
 says the opposite of the truth. A language model therefore read each different answer against the
 source documents, twice, without seeing which approach wrote it or how it was scored. The marks are in
-evals/published/. "mixed" means that the right answer is there but contradicted, so the figures are
-given both ways: counted as right and counted as wrong.
+evals/published/. "mixed" means partly right: the right answer is there, but it is contradicted,
+incomplete or mixed with something false. So the figures are given both ways: counted as wrong and
+counted as right.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ def keyword_rows(saved: dict, modes: list[str]) -> list[dict]:
 
 
 def reading_rows(readings: dict, reading: str, mixed_counts: bool) -> list[dict]:
-    """One row per answer, scored by one reading. mixed_counts: count self-contradicting answers as right."""
+    """One row per answer, scored by one reading. mixed_counts: count partly right answers as right."""
     right = {"right", "mixed"} if mixed_counts else {"right"}
     return [{"case_id": a["case_id"], **run, "correct": a[reading]["mark"] in right}
             for a in readings["answers"] for run in a["runs"]]
@@ -66,16 +67,16 @@ def summary() -> list[dict]:
     saved, readings = json.loads(ANSWERS.read_text()), json.loads(READINGS.read_text())
     out = [{"scored_by": "keywords", "mixed_counts": None, **compare(keyword_rows(saved, readings["modes"]))}]
     return out + [{"scored_by": reading, "mixed_counts": mixed, **compare(reading_rows(readings, reading, mixed))}
-                  for mixed in (True, False) for reading in READING_IDS]
+                  for mixed in (False, True) for reading in READING_IDS]
 
 
 def main() -> None:
-    print("| Scored by | Self-contradicting answers | Agentic | Standard | Difference (95% range), points "
+    print("| Scored by | Partly right answers | Agentic | Standard | Difference (95% range), points "
           "| Only Agentic / only Standard right | Exact test |")
     print("|---|---|---|---|---|---|---|")
     for s in summary():
-        contradictions = {None: "not detected", True: "count as right", False: "count as wrong"}[s["mixed_counts"]]
-        print(f"| {s['scored_by']} | {contradictions} | {s['right']['agentic']}/{s['answers']} "
+        partly_right = {None: "not detected", True: "count as right", False: "count as wrong"}[s["mixed_counts"]]
+        print(f"| {s['scored_by']} | {partly_right} | {s['right']['agentic']}/{s['answers']} "
               f"| {s['right']['standard']}/{s['answers']} "
               f"| {100 * s['difference']:+.1f} ({100 * s['low']:+.1f} to {100 * s['high']:+.1f}) "
               f"| {len(s['only_approach'])} / {len(s['only_against'])} | {s['p']:.3f} |")
