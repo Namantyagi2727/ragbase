@@ -1,65 +1,87 @@
 {
  "note": "Curated questions from the human-reviewed benchmark. Observations describe the recorded runs and were written after recording; they never change the recorded output.",
+ "page_order": [
+  "V01",
+  "V02",
+  "T02",
+  "C02",
+  "FP01",
+  "P01",
+  "M01",
+  "R01",
+  "F01",
+  "U01"
+ ],
  "questions": [
   {
    "case_id": "F01",
    "title": "A direct policy lookup",
    "why": "A simple single-fact question both modes should handle.",
-   "observation": "Both modes give the correct 60-dollar allowance with a citation. The agent's verifier judged its single claim supported."
+   "observation": "Both modes give the correct 60-dollar allowance with a citation. The agent's verifier judged its single claim supported.",
+   "takeaway": "Both gave the right answer. The agent took twice as long to get there."
   },
   {
    "case_id": "V01",
    "title": "Comparing two policy versions",
    "why": "Needs evidence from both the 2023 and 2024 travel policies.",
-   "observation": "Both modes give the correct change from 45 to 60 dollars. The agent cited only the 2024 passage for both figures, so its deterministic check flagged the 2023 figure as missing from the citation: the answer is right, the citation incomplete."
+   "observation": "Both modes give the correct change from 45 to 60 dollars. The agent cited only the 2024 passage for both figures, so its deterministic check flagged the 2023 figure as missing from the citation: the answer is right, the citation incomplete.",
+   "takeaway": "Both said 45 to 60 dollars, which is right. The agent pointed only to the 2024 policy, so its own check couldn't find the 45 and left the sentence unconfirmed."
   },
   {
    "case_id": "V02",
    "title": "A rule that changed in two ways",
    "why": "Both the threshold and the approver changed between versions.",
-   "observation": "Standard RAG gets the thresholds right but wrongly says approval above 250 dollars was removed. The agent states both changes correctly, but cites the opening passage of each policy rather than the hotel passage, so its check flags the figures as not found in the cited text."
+   "observation": "Standard RAG gets the thresholds right but wrongly says approval above 250 dollars was removed. The agent states both changes correctly, but cites the opening passage of each policy rather than the hotel passage, so its check flags the figures as not found in the cited text.",
+   "takeaway": "The single search got the amounts right but said stays above 250 dollars no longer need approval. They do, from a director. The agent got both changes right. This was the single search's worst run: in the full test it got this question right two times out of three."
   },
   {
    "case_id": "C02",
    "title": "Conflicting documents",
    "why": "A later addendum changes the Handbook only for some employees.",
-   "observation": "Standard RAG says the Handbook limit is not specified, although the two-day limit was retrieved. The agent gives the correct two days with manager agreement, then adds an unnecessary hedge; its claim check did not confirm the claims."
+   "observation": "Standard RAG says the Handbook limit is not specified, although the two-day limit was retrieved. The agent gives the correct two days with manager agreement, then contradicts itself by calling the limit unclear; its claim check did not confirm the claims.",
+   "takeaway": "The single search found the two-day rule but said the limit wasn't specified. The agent said two days, which is right, then called the limit unclear, so its answer contradicts itself."
   },
   {
    "case_id": "R01",
    "title": "The two-column page regression",
    "why": "The under-21 rule sits next to the over-21 rule on a two-column PDF page; the original code misread it.",
-   "observation": "Both modes give the correct under-21 range (0.02 to 0.07 percent, six-month suspension) from the two-column page. The planner routed this as a simple question, so the agent did not run claim verification."
+   "observation": "Both modes give the correct under-21 range (0.02 to 0.07 percent, six-month suspension) from the two-column page. The planner routed this as a simple question, so the agent did not run claim verification.",
+   "takeaway": "Both gave the right range. The agent decided this was a simple question, so it did one search and skipped its checks. It ran right after the single search, which probably made it quicker here."
   },
   {
    "case_id": "P01",
    "title": "Partly answerable",
    "why": "The documents give the match but not the vesting schedule.",
-   "observation": "Both modes give the 4 percent match and say the vesting schedule is not described. The agent adds a note that this is based on the passages retrieved."
+   "observation": "Both modes give the 4 percent match and say the vesting schedule is not described. The agent adds a note that this is based on the passages retrieved.",
+   "takeaway": "Both gave the 4 percent match and said the vesting schedule isn't covered. The agent searched a second time and still found nothing about it."
   },
   {
    "case_id": "U01",
    "title": "Not in the documents",
    "why": "The right behaviour is to decline.",
-   "observation": "Both modes decline. The agent took the simple route, so the refusal was not separately checked."
+   "observation": "Both modes decline. The agent took the simple route, so the refusal was not separately checked.",
+   "takeaway": "The documents don't say, and both approaches said so instead of guessing. The agent ran right after the single search, which probably made it quicker here."
   },
   {
    "case_id": "FP01",
    "title": "A false premise",
    "why": "The question assumes a reduction; the allowance actually increased.",
-   "observation": "Known limitation: both modes accept the false premise and say the allowance was 'reduced from $45 to $60'. The agent's verifier flagged problems but did not correct the premise."
+   "observation": "Known limitation: both modes accept the false premise and say the allowance was 'reduced from $45 to $60'. The agent's verifier flagged problems but did not correct the premise.",
+   "takeaway": "The allowance went up, not down. Both approaches went along with the mistake in the question. The agent's check flagged problems but never corrected it."
   },
   {
    "case_id": "M01",
    "title": "Combining two documents",
    "why": "The full answer needs the IT Security Policy and the Remote Work Addendum.",
-   "observation": "Known limitation: both modes give only the reporting rule and omit that home-used laptops stay under the IT Security Policy. The planner routed this as a simple question."
+   "observation": "Known limitation: both modes give only the reporting rule and omit that home-used laptops stay under the IT Security Policy. The planner routed this as a simple question.",
+   "takeaway": "Both gave the 24-hour rule and left out that laptops used at home stay under the IT security policy. The agent treated this as a simple question and did one search."
   },
   {
    "case_id": "T02",
    "title": "A two-step question",
    "why": "Two conditions from the same addendum must both be applied.",
-   "observation": "Standard RAG answers no and explains the country restriction. The agent reaches a hedged answer that it is 'unclear', and its text begins with an artefact ('I'll provide a revised answer') from the refinement round."
+   "observation": "Standard RAG answers no and explains the country restriction. The agent reaches a hedged answer that it is 'unclear', and its text begins with an artefact ('I'll provide a revised answer') from the refinement round.",
+   "takeaway": "The answer is no. The single search said so, but it points to the wrong passage for the rule, and its last sentence muddles the answer. The agent called it unclear before leaning towards no, and left a stray line about revising its answer in the text."
   }
  ],
  "observations_reviewed_against": "the human-reviewed reference answers (labels 1.3)"

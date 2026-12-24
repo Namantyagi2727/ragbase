@@ -1,8 +1,9 @@
 name: CI
 
 # Lint, model-independent tests (including dataset, metric and mocked
-# evaluation-harness checks), and a separate job with real embedding/reranker
-# models. No LLM runs here: live model evaluations are in eval-live.yml.
+# evaluation-harness checks), a separate job with real embedding/reranker
+# models, and type check, tests and build for the static page in web/. No LLM
+# runs here: live model evaluations are in eval-live.yml.
 
 on:
   pull_request:
@@ -72,3 +73,22 @@ jobs:
           key: hf-minilm-msmarco-v1
       - name: Run integration tests
         run: pytest -m "integration and not live"
+
+  web:
+    name: Web page (type check, tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
