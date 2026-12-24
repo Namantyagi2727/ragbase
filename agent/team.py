@@ -21,6 +21,7 @@ of corrections and no second check. A failure is recorded, never replaced by ano
 from __future__ import annotations
 
 import operator
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -32,6 +33,7 @@ import config
 from agent.state import TraceEvent
 from agent.team_prompts import (
     MAX_NOTES,
+    MAX_PROBLEMS,
     CheckReply,
     ResearchNotes,
     TeamPlan,
@@ -45,9 +47,11 @@ from agent.verifier import numeric_mismatches
 from answer_rules import AnswerRules, without_answer_line
 from citations import (
     ABSTAIN_TEXT,
+    CITE_RE,
     CitationReport,
     Evidence,
     build_evidence,
+    extract_citations,
     is_absence_statement,
     normalize_citations,
     substantive_clauses,
@@ -63,6 +67,7 @@ MIN_TIME_FOR_CORRECTION_S = 15.0     # the same as the single agent's
 
 TeamStatus = Literal["completed", "completed_unverified", "qualified", "failed", "timeout"]
 CheckerVerdict = Literal["accepted", "sent_back", "failed", "not_run"]
+SentBackBy = Literal["checker", "code", "both"]
 
 
 @dataclass
@@ -96,8 +101,10 @@ class TeamResult:
     passage_reads: int                  # the same, counted once for each piece of work that read them
     failures: list[dict[str, str]]
     researchers: int                    # researchers that worked on the plan
-    sent_back: bool
-    checker_verdict: CheckerVerdict
+    sent_back: bool                     # also when code found the problem and the checker failed
+    checker_verdict: CheckerVerdict     # the outcome, which can differ from what the checker said
+    checker_reply: Optional[dict[str, Any]] = None      # what it said: problems, verdict ("accept" or "send_back"), search_for
+    sent_back_by: Optional[SentBackBy] = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -205,6 +212,7 @@ def lead_agent(desk: Desk):
 class ResearcherState(TypedDict, total=False):
     question: str
     documents: list[str]
+    max_searches: int
     query: str                          # the next search, or "" when there is none
     searches: list[dict[str, Any]]
     passages: list[Evidence]            # everything read, numbered in reading order
@@ -250,7 +258,7 @@ def researcher_agent(desk: Desk):
         }
 
     def after_read(state: ResearcherState) -> str:
-        return "search" if state["query"] and len(state["searches"]) < SEARCHES_PER_RESEARCHER else END
+        return "search" if state["query"] and len(state["searches"]) < state["max_searches"] else END
 
     g = StateGraph(ResearcherState)
     g.add_node("search", search)
@@ -267,10 +275,16 @@ class CheckerState(TypedDict, total=False):
     passages: list[Evidence]
     refusal: bool                       # the draft cites nothing, so these are all the passages the lead had
     counted: list[str]                  # problems found without a model
-    problems: list[str]
+    problems: list[str]                 # what the lead is told
     search_for: str
     verdict: CheckerVerdict
+    sent_back_by: Optional[SentBackBy]
+    reply: Optional[dict[str, Any]]     # the checker's own words
     failure: Optional[str]
+
+
+_PASSAGE_RE = re.compile(r"\b(?:passage|evidence)\s+\[?(\d{1,3})\b", re.I)
+_PASSAGES_RE = re.compile(r"\bpassages\s+(\d{1,3}(?:\s*(?:,|and|or|&)\s*\d{1,3})*)\b", re.I)
 
 
 def citation_problems(draft: str, passages: list[Evidence]) -> list[str]:
@@ -278,7 +292,8 @@ def citation_problems(draft: str, passages: list[Evidence]) -> list[str]:
     report = validate_citations(draft, passages)
     problems = []
     if report.invalid_ids:
-        problems.append(f"It cites evidence that does not exist: {', '.join(report.invalid_ids)}.")
+        # Without the numbers, because a correction may give one of them to a new passage.
+        problems.append("It cited evidence that does not exist. Those citations are left out above.")
     if report.non_evidence_citations:
         problems.append("It contains references that are not evidence IDs.")
     refusal = report.abstained or (is_absence_statement(draft) and not substantive_clauses(draft))
@@ -287,20 +302,49 @@ def citation_problems(draft: str, passages: list[Evidence]) -> list[str]:
     return problems + [f"A number is not in the cited evidence: {m}" for m in numeric_mismatches(draft, passages)[:5]]
 
 
+def passages_named(problem: str) -> set[str]:
+    """The passage numbers in a problem: "passage 3", "passages 1 and 4", "evidence [2]" or "[2]"."""
+    lists = _PASSAGES_RE.findall(problem) + _PASSAGE_RE.findall(problem)
+    return {n for text in lists for n in re.findall(r"\d+", text)} | set(extract_citations(problem))
+
+
+def without_citations(text: str, ids: list[str]) -> str:
+    """`text` without its citations of `ids`."""
+    def keep(match: re.Match) -> str:
+        kept = [i for i in extract_citations(match[0]) if i not in ids]
+        return f"{match[1]}[{', '.join(kept)}]" if kept else ""
+    return re.sub(rf"([^\S\n]*){CITE_RE.pattern}", keep, text) if ids else text
+
+
 def checker_agent(desk: Desk):
     def count(state: CheckerState) -> dict:
         return {"counted": citation_problems(state["draft"], state["passages"])}
 
     def review(state: CheckerState) -> dict:
-        reply, problem = desk.ask(
-            check_messages(state["question"], state["draft"], state["passages"], cited_only=not state["refusal"]),
-            CheckReply, state["passages"])
+        counted, draft = state["counted"], state["draft"]
+        messages = check_messages(state["question"], draft, state["passages"], cited_only=not state["refusal"])
+        reply, problem = desk.ask(messages, CheckReply, state["passages"])
         if problem:
-            return {"verdict": "failed", "failure": problem}
-        rejected = reply.verdict == "send_back"
-        problems = state["counted"] + (reply.problems if rejected else [])
-        return {"verdict": "sent_back" if problems else "accepted", "problems": problems,
-                "search_for": reply.search_for if rejected else ""}
+            return {"verdict": "failed", "failure": problem, "problems": counted,
+                    "sent_back_by": "code" if counted else None}
+        shown = {e.eid for e in state["passages"]}
+        invented = set(extract_citations(draft)) - shown
+
+        def copied(text: str) -> bool:
+            return f'"{text}"' in messages[0]["content"]
+
+        # Small models copy the examples or make up passages. Such a problem is not about this draft.
+        real = [p for p in reply.problems if not copied(p) and passages_named(p) <= shown | invented]
+        said = {"reply": reply.model_dump()}
+        rejected = reply.verdict == "send_back" and bool(real)
+        if reply.verdict == "send_back" and not real:
+            said["failure"] = "unusable check: it only names problems with passages it was not shown, or copies an example"
+        verdict = "failed" if said.get("failure") else "sent_back" if rejected or counted else "accepted"
+        by = "both" if rejected and counted else "checker" if rejected else "code" if counted else None
+        # Code already reports the citations that the draft invented, without their numbers.
+        told = [p for p in real if not passages_named(p) & invented][:MAX_PROBLEMS] if rejected else []
+        return {**said, "verdict": verdict, "sent_back_by": by, "problems": counted + told,
+                "search_for": reply.search_for if rejected and not copied(reply.search_for) else ""}
 
     g = StateGraph(CheckerState)
     g.add_node("count", count)
@@ -432,9 +476,9 @@ class _Team:
     def _checked_text(self, answer: str) -> str:
         return without_answer_line(answer) if self.s.answer_rules else answer
 
-    def _research(self, name: str, task: dict) -> tuple[dict, dict, dict]:
+    def _research(self, name: str, task: dict, max_searches: int) -> tuple[dict, dict, dict]:
         """(report, details for the trace, counts) of one researcher."""
-        out, counts = self._hand_to(researcher_agent, name, task["question"], dict(task))
+        out, counts = self._hand_to(researcher_agent, name, task["question"], {**task, "max_searches": max_searches})
         notes, passages = out.get("notes", []), {int(e.eid): e for e in out.get("passages", [])}
         named = [passages[n] for n in dict.fromkeys(n["passage"] for n in notes)]
         report = {"named": named, "rest": [e for e in passages.values() if e not in named],
@@ -471,7 +515,8 @@ class _Team:
         if (stop := self._out_of_time(state, "research")):
             return stop
         number = len(state["reports"]) + 1
-        report, details, counts = self._research(f"researcher {number}", state["tasks"][number - 1])
+        report, details, counts = self._research(
+            f"researcher {number}", state["tasks"][number - 1], SEARCHES_PER_RESEARCHER)
         if report["failed"]:
             summary = f"Researcher {number} failed"
         else:
@@ -521,9 +566,12 @@ class _Team:
         out, counts = self._hand_to(checker_agent, "checker", "check the answer", {
             "question": state["question"], "draft": self._checked_text(state["answer"]),
             "passages": cited or state["evidence"], "refusal": not cited})
-        summary = {"accepted": "The checker accepted the answer", "failed": "The checker failed; the answer is not checked",
-                   "sent_back": "The checker sent the answer back"}[out["verdict"]]
-        check = {k: out.get(k) for k in ("verdict", "problems", "search_for", "failure")}
+        by = {"checker": "by the checker", "code": "for problems that code found",
+              "both": "by the checker, and for problems that code found", None: ""}[out["sent_back_by"]]
+        summary = {"accepted": "The checker accepted the answer", "failed": "The checker failed",
+                   "sent_back": ""}[out["verdict"]]
+        summary = "; ".join(filter(None, [summary, by and f"The answer was sent back {by}"]))
+        check = {k: out.get(k) for k in ("verdict", "sent_back_by", "problems", "search_for", "failure", "reply")}
         return {**counts, "check": check, **self._event(state, "check", summary, **check)}
 
     def correct(self, state: TeamState) -> dict:
@@ -532,13 +580,17 @@ class _Team:
         helpful: list[str] = []
         if check["search_for"]:
             # A new piece of work: this researcher knows nothing about the earlier ones.
-            report, details, counts = self._research("researcher 1", {"question": check["search_for"], "documents": []})
+            report, details, counts = self._research(
+                "researcher 1", {"question": check["search_for"], "documents": []}, max_searches=1)
             evidence = add_passages(evidence, state["citations"].valid_ids, report, self.s.max_evidence)
             named = {e.chunk_id for e in report["named"]}
             helpful = [e.eid for e in evidence if e.chunk_id in named]
         before = {e.chunk_id for e in state["evidence"]}
         added = [e.eid for e in evidence if e.chunk_id not in before]
-        feedback = correction_feedback(self._checked_text(state["answer"]), check["problems"], helpful)
+        # A citation that was invented could now point at a new passage.
+        invented = state["citations"].invalid_ids
+        draft, *problems = (without_citations(t, invented) for t in (self._checked_text(state["answer"]), *check["problems"]))
+        feedback = correction_feedback(draft, problems, helpful)
         return {**counts, "correction": {"evidence": evidence, "feedback": feedback}, **self._event(
             state, "correct", f"Preparing the rewrite: {len(added)} new passage(s)", added=added, **details)}
 
@@ -573,7 +625,7 @@ class _Team:
             return "check" if state["evidence"] and not state["revision_count"] else "finalize"
 
         def after_check(state: TeamState) -> str:
-            again = (state["check"]["verdict"] == "sent_back" and self.s.max_corrections > 0
+            again = (state["check"]["sent_back_by"] and self.s.max_corrections > 0
                      and self._left() > MIN_TIME_FOR_CORRECTION_S)
             return "correct" if again else "finalize"
 
@@ -602,7 +654,8 @@ def run_team(
     settings = settings or TeamSettings()
     team = _Team(RetrievalTools(retriever), chat_model, settings)
     initial: TeamState = {
-        "question": question, "tasks": [], "reports": [], "evidence": [], "check": {"verdict": "not_run"},
+        "question": question, "tasks": [], "reports": [], "evidence": [],
+        "check": {"verdict": "not_run", "sent_back_by": None, "reply": None},
         "revision_count": 0, "trace": [], "agents": [],
         "llm_calls": 0, "retrieval_calls": 0, "prompt_tokens": 0, "completion_tokens": 0,
     }
@@ -610,7 +663,7 @@ def run_team(
     final = team.graph().invoke(initial, config={"recursion_limit": settings.max_researchers + 10})
     agents = final["agents"]
     read = [chunk_id for a in agents for chunk_id in a["passages"]]
-    verdict = final["check"]["verdict"]
+    check = final["check"]
     return TeamResult(
         question=question,
         answer=final["answer"],
@@ -631,6 +684,8 @@ def run_team(
         passage_reads=len(read),
         failures=[{"agent": a["name"], "what": a["failure"]} for a in agents if a["failure"]],
         researchers=len(final["reports"]),
-        sent_back=verdict == "sent_back",
-        checker_verdict=verdict,
+        sent_back=bool(check["sent_back_by"]),
+        checker_verdict=check["verdict"],
+        checker_reply=check["reply"],
+        sent_back_by=check["sent_back_by"],
     )

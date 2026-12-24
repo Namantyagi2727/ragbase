@@ -7,7 +7,16 @@ import pytest
 
 import agent.team as team_module
 from agent.team import TeamSettings, run_team
-from agent.team_prompts import CheckReply, ResearchNotes, SmallerQuestion, TeamPlan
+from agent.team_prompts import (
+    CheckReply,
+    ResearchNotes,
+    SmallerQuestion,
+    TeamPlan,
+    check_messages,
+    correction_feedback,
+    plan_messages,
+    research_messages,
+)
 from answer_rules import SHARED_RULES
 from citations import ABSTAIN_TEXT
 from llm import LLMResponseError, LLMUnavailableError
@@ -304,13 +313,110 @@ def test_without_corrections_a_rejected_answer_is_marked():
 
 
 def test_a_wrong_number_or_citation_is_sent_back_even_if_the_checker_accepts():
-    for wrong, why in (("The allowance rose to 75 dollars [2].", "75"), ("It rose to 60 dollars [9].", "does not exist: 9"),
+    for wrong, why in (("The allowance rose to 75 dollars [2].", "75"), ("It rose to 60 dollars [9].", "does not exist"),
                        ("The allowance rose to 60 dollars.", "no evidence citations")):
         model = TeamModel(write=[wrong, DRAFT])
         result, _ = run(model)
         assert result.checker_verdict == "sent_back" and result.answer == DRAFT and why in model.texts("write")[1]
         result, _ = run(TeamModel(write=[wrong]))
         assert result.status == "qualified"
+
+
+def test_a_correction_gets_one_search_and_one_reading():
+    model = TeamModel(plan=[plan(Q23)], check=[SEARCH_MORE], research=[note("45"), note("leave", again="and once more")])
+    result, retriever = run(model)
+    assert [q for q, _ in retriever.queries] == [Q23["question"], SEARCH_MORE["search_for"]]
+    assert result.agents[4]["retrieval_calls"] == result.agents[4]["llm_calls"] == 1
+
+
+@pytest.mark.parametrize("problem", ["broken", LLMResponseError("500")])
+def test_what_code_found_is_corrected_even_if_the_checker_fails(problem):
+    model = TeamModel(write=["The allowance rose to 75 dollars [2].", DRAFT], check=[problem])
+    result, _ = run(model)
+    assert result.answer == DRAFT and result.revision_count == 1 and "75" in model.texts("write")[1]
+    assert result.checker_verdict == "failed" and [f["agent"] for f in result.failures] == ["checker"]
+    assert result.sent_back and result.sent_back_by == "code" and result.checker_reply is None
+
+
+WRONG = "The allowance rose to 75 dollars [2]."
+
+
+@pytest.mark.parametrize("draft, reply, verdict, by", [
+    (DRAFT, ACCEPT, "accepted", None),
+    (DRAFT, {**REJECT, "verdict": "accept"}, "accepted", None),
+    (DRAFT, REJECT, "sent_back", "checker"),
+    (WRONG, ACCEPT, "sent_back", "code"),
+    (WRONG, {**REJECT, "verdict": "accept"}, "sent_back", "code"),
+    (WRONG, REJECT, "sent_back", "both"),
+])
+def test_what_the_checker_said_is_kept_next_to_the_outcome(draft, reply, verdict, by):
+    result, _ = run(TeamModel(write=[draft], check=[reply]))
+    assert result.checker_reply == reply and result.checker_verdict == verdict
+    assert result.sent_back_by == by and result.sent_back == bool(by)
+    assert json.loads(json.dumps(result.to_dict()))["checker_reply"] == reply
+
+
+def test_the_checker_reply_is_empty_if_it_never_ran():
+    result, _ = run(TeamModel(plan=["broken"]))
+    assert result.checker_reply is None and result.sent_back_by is None and not result.sent_back
+
+
+def test_an_invented_citation_does_not_become_real():
+    # three passages, so [4] does not exist until the correction adds one
+    library = big_library()
+    library.search = lambda query, k=None, sources=None: library.docs[20:21] if "per month" in query else library.docs[:3]
+    reply = {**SEARCH_MORE, "problems": ["Passage 4 does not exist.", "The leave is missing."]}
+    draft = "Meals 00 cost 5 dollars more [1, 4]. Meals are served at noon [4]."
+    model = TeamModel(plan=[plan(LEAVE)], research=[note("P00"), note("P20")], write=[draft, "Meals [1]."], check=[reply])
+    result, _ = run(model, library)
+    rewrite = model.texts("write")[1]
+    assert [i for i, _ in DOC.findall(rewrite)] == ["1", "2", "3", "4"]
+    feedback = rewrite.split("Your earlier answer was:")[1]
+    assert "Meals 00 cost 5 dollars more [1]. Meals are served at noon." in feedback
+    assert "The leave is missing." in feedback and "Look again at evidence [4]" in feedback
+    assert re.findall(r"exist[^.]*", feedback) == ["exist"] and feedback.count("4") == 1
+    assert result.sent_back_by == "both" and result.checker_reply["problems"] == reply["problems"]
+
+
+def checker_example():
+    """The example of a rejection in the checker's own instructions."""
+    text = check_messages("q", "d", [], cited_only=True)[0]["content"]
+    return json.JSONDecoder().raw_decode(text[text.rindex('{"problems"'):])[0]
+
+
+def test_a_copied_example_starts_no_search_and_does_not_reach_the_lead():
+    example = checker_example()
+    model = TeamModel(check=[example])
+    result, retriever = run(model)
+    assert len(retriever.queries) == 2 and model.roles.count("write") == 1 and not result.sent_back
+    assert result.checker_verdict == "failed" and result.status == "completed_unverified"
+    assert result.checker_reply == example and result.failures[0]["agent"] == "checker"
+    # its parts are ignored as well when they come with a real problem
+    model = TeamModel(check=[{**example, "problems": [*example["problems"], REJECT["problems"][0]]}])
+    result, retriever = run(model)
+    assert "ZPROBLEM" in model.texts("write")[1] and len(retriever.queries) == 2
+    assert not any(word in text for text in model.texts("write") for word in ("orchard", "harvest", "99"))
+
+
+@pytest.mark.parametrize("problem", ["Passage 7 says 70.", "It ignores passages 1 and 7.", "This is wrong [7].", "See evidence [7]."])
+def test_a_problem_about_a_passage_it_was_not_shown_is_ignored(problem):
+    model = TeamModel(check=[{**SEARCH_MORE, "problems": [problem]}])
+    result, retriever = run(model)
+    assert not result.sent_back and len(retriever.queries) == 2
+
+
+def test_a_problem_about_a_passage_it_was_shown_counts():
+    problem = "According to passage 2, 45 dollars is wrong."
+    model = TeamModel(check=[{**REJECT, "problems": [problem]}])
+    result, _ = run(model)
+    assert result.sent_back_by == "checker" and problem in model.texts("write")[1]
+
+
+def test_the_instructions_do_not_point_at_years_or_editions():
+    texts = [m[0]["content"] for m in (plan_messages("q", [], 3), research_messages("q", [], []),
+                                       check_messages("q", "d", [], True))]
+    for text in [*texts, correction_feedback("d", ["p"], ["1"])]:
+        assert not re.search(r"\b(?:years?|editions?|versions?|(?:19|20)\d\d)\b", text, re.I)
 
 
 def test_a_correct_refusal_is_accepted():
@@ -334,7 +440,7 @@ def separation_run(rules):
                       write=[f"{DRAFT}\n\nAnswer: ZLINE from 45 to 60 dollars"])
     # one passage per search, so that every researcher reads twice
     result, _ = run(model, answer_rules=rules, passages_per_search=1)
-    assert model.roles == ["plan"] + ["research"] * 4 + ["write", "check"] + ["research"] * 2 + ["write"]
+    assert model.roles == ["plan"] + ["research"] * 4 + ["write", "check", "research", "write"]
     return model, result
 
 
@@ -522,7 +628,7 @@ def test_the_most_calls_one_answer_can_need():
     model = TeamModel(plan=twice(plan(Q23, Q24, LEAVE)), research=twice(*reading * 4), write=["Meals [1]."],
                       check=twice(SEARCH_MORE))
     result, _ = run(model, library)
-    assert result.llm_calls == 22 and result.retrieval_calls == 8 and result.failures == []
+    assert result.llm_calls == 20 and result.retrieval_calls == 7 and result.failures == []
 
 
 def test_the_trace_and_the_result_can_be_saved():

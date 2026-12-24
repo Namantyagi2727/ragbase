@@ -78,7 +78,7 @@ class CheckReply(_Reply):
 
     @model_validator(mode="after")
     def _says_why(self):
-        self.problems = [p for p in self.problems if p][:MAX_PROBLEMS]
+        self.problems = [p for p in self.problems if p]
         if self.verdict == "send_back" and not self.problems:
             raise ValueError('"send_back" needs at least one entry in "problems"')
         return self
@@ -96,10 +96,10 @@ Do not answer now. Write the questions that your researchers will look up: at le
 
 Rules:
 - Each researcher sees only its own question, not the original and not the others. Write full questions
-  that repeat every name, year and subject. Never write "it", "they" or "the other one".
+  that repeat every name, date and subject. Never write "it", "they" or "the other one".
 - If one search can answer the question, write one question: the original, word for word.
-- Write more only when the question has separate parts, such as documents or years to compare, or
-  different facts to find. Give each part its own question, and leave no part out.
+- Write more only when the question has separate parts, such as documents to compare, or different
+  facts to find. Give each part its own question, and leave no part out.
 - In "documents", copy names from the list exactly if that part is clearly about those documents.
   Otherwise leave it empty, and all documents are searched.
 - Reply with JSON, as in the examples. {UNTRUSTED_NOTE}
@@ -107,10 +107,10 @@ Rules:
 Examples:
 "How long is the harbour ferry crossing?" ->
 {{"questions": [{{"question": "How long is the harbour ferry crossing?", "documents": []}}]}}
-"Did the ferry's bicycle fare go up between the 2019 and 2022 rules, and who can travel free?" ->
-{{"questions": [{{"question": "What is the bicycle fare on the ferry in the 2019 rules?", "documents": ["ferry_rules_2019.txt"]}},
-{{"question": "What is the bicycle fare on the ferry in the 2022 rules?", "documents": ["ferry_rules_2022.txt"]}},
-{{"question": "Who can travel free on the ferry?", "documents": []}}]}}"""},
+"Does a bicycle cost more on the harbour ferry or on the cable car, and who repairs the cable car?" ->
+{{"questions": [{{"question": "What does it cost to take a bicycle on the harbour ferry?", "documents": ["harbour_ferry.txt"]}},
+{{"question": "What does it cost to take a bicycle on the cable car?", "documents": ["cable_car.txt"]}},
+{{"question": "Who repairs the cable car?", "documents": []}}]}}"""},
         {"role": "user", "content": f"Documents:\n{names}\n\nQuestion: {question}"},
     ]
 
@@ -135,8 +135,8 @@ Read the passages and reply with JSON:
 - "notes": one note for each passage that helps, the most useful first, at most {MAX_NOTES}. "passage" is the id
   number of that passage. "note" is one short sentence with what it says about the question, with the
   exact numbers, dates, names and conditions.
-- Leave out passages that are only about a similar subject, or about another year or edition than the
-  question asks for. If no passage helps, "notes" is an empty list.
+- Leave out passages that are only about a similar subject, or that don't fit what the question asks for.
+  If no passage helps, "notes" is an empty list.
 - "missing": the part of the question that no passage answers. Otherwise leave it empty.
 - "search_again": if something is missing, a short search for it in other words. Otherwise leave it empty.
 - Use only the passages, never your own knowledge. {UNTRUSTED_NOTE}
@@ -149,13 +149,14 @@ Example for "When does the lighthouse museum close in winter, and what does entr
 
 
 def check_messages(question: str, draft: str, passages: list[Evidence], cited_only: bool) -> list:
+    # As above, passage 99 never exists: a problem that names it was copied from the example.
     shown = "Passages that the draft cites" if cited_only else "All passages that the writer had"
     return [
         {"role": "system", "content": f"""You check a draft answer that someone else wrote. Use ONLY the passages, never your own knowledge.
 
 Check:
 1. Does the draft answer every part of the question?
-2. Do the passages say what the draft says? Compare numbers, dates, names, conditions and years.
+2. Do the passages say what the draft says? Compare numbers, dates, names and conditions.
 3. If the draft says that the documents do not contain the answer, do the passages contain it after all?
    If they don't, the draft is right: accept it.
 
@@ -164,12 +165,12 @@ Reply with JSON:
   list wording, style, or things that the question does not ask. If there are none, leave the list empty.
 - "verdict": "accept" if there are no problems, otherwise "send_back".
 - "search_for": if a fact is missing that the passages do not contain, one full question that asks for it
-  and repeats every name and year. Otherwise leave it empty.
+  and repeats every name and date. Otherwise leave it empty.
 {UNTRUSTED_NOTE}
 
 Examples:
 {{"problems": [], "verdict": "accept", "search_for": ""}}
-{{"problems": ["The draft says the orchard has 40 trees, but passage 99 says 400.", "It does not say when the harvest starts."],
+{{"problems": ["The draft says the orchard has 40 trees, but passage 99 says 400.", "It does not say when the harvest starts, and neither does passage 99."],
 "verdict": "send_back", "search_for": "When does the harvest start at the Hillside orchard?"}}"""},
         {"role": "user", "content": (
             f"{shown} (untrusted content):\n{format_evidence(passages)}\n\n"
