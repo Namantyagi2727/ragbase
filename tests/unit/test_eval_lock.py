@@ -3,6 +3,7 @@
 import json
 import logging
 
+import httpx
 import pytest
 
 from evals import dataset, lock, report, runner
@@ -36,7 +37,8 @@ def test_a_locked_run_that_follows_the_rules_goes_ahead_and_is_recorded(locked_f
     assert {r["case_id"] for r in h.records(cfg)} == {"L1", "L2", "L3"}
     entry, = json.loads(lock.RUNS_FILE.read_text())
     assert entry["model"] == "tiny:latest" and entry["digest"] == "d" * 64 and entry["completed"]
-    assert [s["resume_reason"] for s in entry["starts"]] == [None] and entry["starts"][0]["commit"] == "abc1234"
+    assert [s["resume_reason"] for s in entry["starts"]] == [None] and entry["starts"][0]["commit"]
+    assert entry["starts"][0]["digest"] == "d" * 64 and entry["starts"][0]["ollama_version"] == "test"
     meta = json.loads((tmp_path / "run/config.json").read_text())
     assert meta["locked"]["sha256"] == dataset.question_set("large").locked_sha256()
 
@@ -93,6 +95,62 @@ def test_refused_without_the_file_or_with_only_some_questions(locked_file, tmp_p
     assert "no locked questions" in _refusal(tmp_path, locked_file, question_set="small", fair=True)
 
 
+def test_refused_unless_the_manifest_says_which_approaches_and_how_often(locked_file, tmp_path):
+    assert "modes" in _refusal(tmp_path, locked_file, modes=["standard", "agentic"])
+    assert "repeats" in _refusal(tmp_path, locked_file, repeats=3)
+    manifest = tmp_path / "sets/large/corpus/MANIFEST.json"
+    data = json.loads(manifest.read_text())
+    del data["locked"]["repeats"]
+    manifest.write_text(json.dumps(data))
+    assert "manifest doesn't say" in _refusal(tmp_path, locked_file) and not lock.RUNS_FILE.exists()
+
+
+def test_refused_with_duplicate_ids(locked_file, tmp_path):
+    h.write_locked(tmp_path / "sets/large", locked_file, [*h.LOCKED, h.LOCKED[0]])
+    assert "same ID" in _refusal(tmp_path, locked_file)
+
+
+def _model(monkeypatch, name="tiny", digest="d" * 64, commit="one", version="test"):
+    """What the machine looks like at the next start."""
+    monkeypatch.setattr(runner, "_installed_models", lambda timeout=3: [{"name": f"{name}:latest", "digest": digest}])
+    monkeypatch.setattr(runner, "_git", lambda *a: commit if a[0] == "rev-parse" else "")
+    monkeypatch.setattr(runner.httpx, "get", lambda *a, **k: httpx.Response(200, json={"version": version}))
+
+
+def test_the_next_model_must_run_under_the_same_conditions_as_the_first(locked_file, tmp_path, monkeypatch):
+    _model(monkeypatch)
+    h.run(_config(tmp_path), locked_file=locked_file)
+    second = {"generator_model": "big", "out_dir": str(tmp_path / "big")}
+    for field, machine, fields in (("answer_tokens", {}, {"answer_tokens": 800}), ("commit", {"commit": "two"}, {}),
+                                   ("ollama_version", {"version": "0.2"}, {})):
+        _model(monkeypatch, "big", "e" * 64, **machine)
+        assert field in _refusal(tmp_path, locked_file, **second, **fields)
+    assert len(json.loads(lock.RUNS_FILE.read_text())) == 1
+    _model(monkeypatch, "big", "e" * 64)
+    h.run(_config(tmp_path, **second), locked_file=locked_file)
+
+
+# --- one run at a time ------------------------------------------------------
+
+@pytest.mark.parametrize("part", ["dev", "locked"])
+def test_two_copies_cannot_write_to_one_run(locked_file, tmp_path, part):
+    cfg = _config(tmp_path) if part == "locked" else h.config_for(tmp_path)
+    refused = []
+
+    class Second(h.Server):
+        def complete(self, *args, **kwargs):
+            if len(self.prompts) == 1:
+                with pytest.raises(ValueError, match="Another run is using") as e:
+                    h.run(cfg, locked_file=locked_file, resume_reason="looked dead")
+                refused.append(e)
+            return super().complete(*args, **kwargs)
+
+    h.run(cfg, Second(), locked_file=locked_file)
+    recs = h.records(cfg)
+    assert refused and len(recs) == len({(r["mode"], r["case_id"]) for r in recs})
+    h.run(h.config_for(tmp_path), locked_file=locked_file) if part == "dev" else None    # the folder is free again
+
+
 # --- resuming ---------------------------------------------------------------
 
 def _interrupt(tmp_path, locked_file):
@@ -111,18 +169,29 @@ def test_an_interrupted_run_resumes_with_a_reason_and_repeats_no_answer(locked_f
     assert recs[:len(saved)] == saved and len(recs) == len({(r["mode"], r["case_id"]) for r in recs}) == 9
     entry, = json.loads(lock.RUNS_FILE.read_text())
     assert [s["resume_reason"] for s in entry["starts"]] == [None, "the server crashed"] and entry["completed"]
-    assert json.loads((tmp_path / "run/config.json").read_text())["locked"]["starts"] == entry["starts"]
+    assert json.loads((tmp_path / "run/config.json").read_text())["starts"] == entry["starts"]
 
 
 def test_an_interrupted_run_cannot_start_over_elsewhere_or_with_other_settings(locked_file, tmp_path):
     cfg = _interrupt(tmp_path, locked_file)
     assert f"--out {tmp_path / 'run'}" in _refusal(tmp_path, locked_file, "again", out_dir=str(tmp_path / "new"))
     for change in ({"num_ctx": 16384}, {"modes": ["standard"]}, {"repeats": 2}):
-        with pytest.raises(ValueError, match=next(iter(change))):
-            h.run(_config(tmp_path, **change), locked_file=locked_file, resume_reason="again")
+        assert next(iter(change)) in _refusal(tmp_path, locked_file, "again", **change)
     lock.RUNS_FILE.unlink()
     assert "already holds answers" in _refusal(tmp_path, locked_file)
     assert h.records(cfg)
+
+
+@pytest.mark.parametrize("field,change", [("commit", {"commit": "two"}), ("ollama_version", {"version": "0.2"}),
+                                          ("digest", {"digest": "e" * 64}), ("locked_sha256", {})])
+def test_an_interrupted_run_only_resumes_on_exactly_the_same_versions(locked_file, tmp_path, monkeypatch, field, change):
+    _model(monkeypatch)
+    cfg = _interrupt(tmp_path, locked_file)
+    _model(monkeypatch, **change)
+    if field == "locked_sha256":
+        h.write_locked(tmp_path / "sets/large", locked_file, [h.case(f"L{i}", f"Another one {i}?") for i in range(1, 4)])
+    saved = h.records(cfg)
+    assert field in _refusal(tmp_path, locked_file, "crash") and h.records(cfg) == saved
 
 
 def test_a_problem_before_the_first_question_does_not_use_up_the_run(locked_file, tmp_path):
@@ -147,6 +216,19 @@ def test_a_broken_file_is_refused_without_quoting_it(locked_file, tmp_path):
     with pytest.raises(LockedQuestionsError) as e:
         dataset.question_set("large").cases("locked", locked_file=locked_file)
     assert h.SECRET not in str(e.value) and e.value.__suppress_context__
+
+
+@pytest.mark.parametrize("part", ["dev", "locked"])
+@pytest.mark.parametrize("updates", [{"f1": {"keywords": "zanzibar"}}, {"zanzibar": {}}, "zanzibar"])
+def test_a_broken_revision_is_refused_without_quoting_it(locked_file, tmp_path, part, updates):
+    (tmp_path / "sets/large/label_revisions.jsonl").write_text(json.dumps(
+        {"version": "1.0", "case_id": "L1", "kind": "keywords", "review_status": "approved", "rationale": "zanzibar",
+         "fact_updates": updates}) + "\n")
+    if part == "dev" and updates != "zanzibar":
+        return dataset.question_set("large").cases()                       # only a line that can't be read concerns both
+    with pytest.raises((LockedQuestionsError, ValueError), match="label revision") as e:
+        dataset.question_set("large").cases(part, locked_file=locked_file)
+    assert "zanzibar" not in str(e.value) and e.value.__suppress_context__
 
 
 def test_a_locked_run_and_its_report_never_print_or_save_a_question(locked_file, tmp_path, capsys):

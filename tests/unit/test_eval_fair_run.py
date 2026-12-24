@@ -13,6 +13,7 @@ from evals import compare, dataset, judge, report, runner
 from evals.__main__ import main as cli
 from evals.meter import MeteredModel, PromptTooLongError, estimate_tokens
 from llm.base import LLMResponseError, LLMResult, LLMUnavailableError
+from llm.ollama import OllamaChatModel
 from tests.unit import eval_helpers as h
 
 THREE = ["standard", "agentic", "everything"]
@@ -343,9 +344,149 @@ def test_a_dead_server_stops_a_fair_run_instead_of_counting_as_wrong_answers(loc
     assert not any(r.get("error") for r in h.records(cfg))
 
 
+class Broken(h.Server):
+    """A real Ollama client whose server answers with an HTTP error to one approach of one question."""
+
+    def __init__(self, status, question="version 2?", works_in_between=True):
+        super().__init__()
+        self.status, self.question, self.works = status, question, works_in_between
+        self.down = False
+
+    def complete(self, messages, **kwargs):
+        if self.down or self.question in messages[-1]["content"]:
+            self.down = not self.works
+            self.prompts.append(messages)
+            transport = httpx.MockTransport(lambda _: httpx.Response(self.status, json={"error": "runner stopped"}))
+            return OllamaChatModel(model="tiny", transport=transport).complete(messages, **kwargs)
+        return super().complete(messages, **kwargs)
+
+
+@pytest.mark.parametrize("status", [400, 404, 500])
+@pytest.mark.parametrize("mode", ["standard", "agentic"])
+def test_a_server_error_stops_a_fair_run_and_is_only_saved_when_it_happens_again(locked_file, tmp_path, status, mode):
+    cfg = h.config_for(tmp_path, modes=[mode])
+    with pytest.raises(LLMUnavailableError, match="D2 .*wasn't saved"):
+        h.run(cfg, Broken(status))
+    assert [r["case_id"] for r in h.records(cfg)] == ["D1"]
+    h.run(cfg, Broken(status))                                             # the same answer fails the same way
+    recs = {r["case_id"]: r for r in h.records(cfg)}
+    assert len(recs) == 4 and [q for q, r in recs.items() if r.get("error")] == ["D2"]
+    attempt, = recs["D2"]["failed_attempts"]
+    assert attempt["http_status"] == status and attempt["server_said"] == "runner stopped" and attempt["at"]
+    assert any(c.get("http_status") == status for c in recs["D2"]["calls"])
+    assert "failed_attempts" not in recs["D1"]
+
+
+def test_an_answer_that_works_after_a_server_error_keeps_the_failed_attempt(locked_file, tmp_path):
+    cfg = h.config_for(tmp_path, modes=["standard"])
+    with pytest.raises(LLMUnavailableError):
+        h.run(cfg, Broken(500))
+    with pytest.raises(LLMUnavailableError):                               # another failure, so not "again"
+        h.run(cfg, Broken(404))
+    h.run(cfg)
+    rec = h.records(cfg)[1]
+    assert not rec.get("error") and [a["http_status"] for a in rec["failed_attempts"]] == [500, 404]
+
+
+def test_a_server_that_is_still_down_never_turns_into_a_wrong_answer(locked_file, tmp_path):
+    cfg = h.config_for(tmp_path, modes=["standard"])
+    for _ in range(3):
+        with pytest.raises(LLMUnavailableError):
+            h.run(cfg, Broken(500, works_in_between=False))
+    assert [r["case_id"] for r in h.records(cfg)] == ["D1"]
+
+
+def test_a_failed_reranker_stops_a_fair_run_and_the_app_keeps_its_fallback(locked_file, tmp_path, monkeypatch):
+    calls = []
+
+    class Reranker:
+        def predict(self, pairs):
+            calls.append(pairs)
+            if len(calls) > 5:
+                raise RuntimeError("out of memory")
+            return list(range(len(pairs)))
+
+    monkeypatch.setattr(runner.r, "_get_cross_encoder", lambda name: Reranker())
+    for mode in ("standard", "agentic"):
+        calls.clear()
+        cfg = h.config_for(tmp_path, modes=[mode], reranking=True, out_dir=str(tmp_path / mode))
+        with pytest.raises(runner.r.RerankingError):
+            h.run(cfg)
+        assert [r["case_id"] for r in h.records(cfg)] == ["D1"]
+    h.run(h.config_for(tmp_path, modes=["standard"], reranking=True, fair=False, out_dir=str(tmp_path / "app")))
+
+
+def test_the_window_check_uses_the_passages_with_the_most_tokens(tmp_path):
+    plain, dense = ({"text": t, "source": "a.txt", "loc": "txt", "chunk_id": str(i)}
+                    for i, t in enumerate(("word " * 160, "1.2 " * 150)))
+    needed = estimate_tokens(runner.r.build_standard_messages("", runner.build_evidence(
+        [runner.Document(page_content=dense["text"], metadata=dense)]), SHARED_RULES)) + 1024
+    assert len(plain["text"]) > len(dense["text"])
+    runner.check_window(h.config_for(tmp_path, top_k=1, modes=["standard"], num_ctx=needed), [], [plain, dense])
+    with pytest.raises(ValueError, match="longest prompt"):
+        runner.check_window(h.config_for(tmp_path, top_k=1, modes=["standard"], num_ctx=needed - 1), [], [plain, dense])
+
+
+def test_a_prompt_that_is_too_long_counts_as_an_error_and_the_run_goes_on(locked_file, tmp_path):
+    class Long(h.Server):
+        def complete(self, messages, **kwargs):
+            result = super().complete(messages, **kwargs)
+            text = messages[0]["content"]
+            if "You plan how to answer" in text:
+                result.text = json.dumps({"route": "complex", "subqueries": [{"query": "alpha opens"}]})
+            elif "You check whether" in text:
+                result.text = '{"verdicts": [' + "1" * 8000
+            return result
+
+    cfg = h.config_for(tmp_path, modes=["standard", "agentic"])
+    h.run(cfg, Long())
+    recs = h.records(cfg)
+    failed = [r for r in recs if r.get("error")]
+    assert len(recs) == 8 and {r["mode"] for r in failed} == {"agentic"} and len(failed) == 4
+    assert all(r["error"].startswith("PromptTooLongError") and r["llm_calls"] >= 3 and r["latency_s"] >= 0 for r in failed)
+    from evals import report
+    assert report.build(tmp_path / "run")["summary"]["agentic"]["errors"] == 4
+
+
+def test_saved_answers_are_never_rewritten_and_the_config_is_replaced_whole(locked_file, tmp_path, monkeypatch):
+    cfg = h.config_for(tmp_path, modes=["standard"])
+    with pytest.raises(RuntimeError):
+        h.run(cfg, h.Server(fail_at=4, error=RuntimeError("power cut")))
+    path = tmp_path / "run/records.jsonl"
+    whole = path.read_bytes()
+    path.write_bytes(whole + b'{"mode": "sta')
+
+    def full(self, *args, **kwargs):
+        if self.name in ("records.jsonl", "config.json"):
+            open(self, "wb").close()
+            raise OSError(28, "No space left on device")
+        return real(self, *args, **kwargs)
+
+    for name in ("write_bytes", "write_text"):
+        real = getattr(type(path), name)
+        monkeypatch.setattr(type(path), name, lambda self, *a, real=real, **k: full(self, *a, **k)
+                            if self.name in ("records.jsonl", "config.json") else real(self, *a, **k))
+    h.run(cfg)
+    assert path.read_bytes().startswith(whole) and len(h.records(cfg)) == 4
+    assert json.loads((tmp_path / "run/config.json").read_text())["cases"]
+
+
+def test_every_start_of_a_fair_run_is_kept(locked_file, tmp_path, monkeypatch):
+    cfg = h.config_for(tmp_path, modes=["standard"])
+    for commit, works in (("one", False), ("two", True), ("three", True)):   # the third has nothing left to do
+        monkeypatch.setattr(runner, "_git", lambda *a, commit=commit: commit if a[0] == "rev-parse" else "")
+        if works:
+            h.run(cfg)
+        else:
+            with pytest.raises(RuntimeError):
+                h.run(cfg, h.Server(fail_at=4, error=RuntimeError("power cut")))
+    starts = json.loads((tmp_path / "run/config.json").read_text())["starts"]
+    assert [(s["commit"], s["ollama_version"], s["digest"]) for s in starts] == [("one", "test", "d" * 64), ("two", "test", "d" * 64)]
+
+
 def test_other_model_errors_are_recorded_as_before(locked_file, tmp_path):
     cfg = h.config_for(tmp_path, modes=["standard"])
-    h.run(cfg, h.Server(fail_at=2, error=LLMResponseError("HTTP 500")))
+    h.run(cfg, h.Server(fail_at=2, error=LLMResponseError("Malformed response from Ollama")))
     assert [bool(r.get("error")) for r in h.records(cfg)] == [True, False, False, False]
 
 

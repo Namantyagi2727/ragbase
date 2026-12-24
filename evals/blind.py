@@ -1,16 +1,23 @@
 """
 evals/blind.py — Answers for a reader who can't tell who wrote them, and the reader's marks.
 
-    python -m evals blind-export --run NAME=DIR ... --out DIR
+    python -m evals blind-export --run NAME=DIR ... --out DIR --key-dir OTHER_DIR
 
 writes two files. answers_to_mark.json goes to the reader: every different answer once, in random
 order, with its question, the reference answer and the evidence. key.json says who wrote each one
-and stays away from the reader. A marks file, one per reader, gives every answer one mark:
+and goes to another folder, away from the reader. A marks file, one per reader, gives every answer
+one mark:
 
-    {"A001": "right", "A002": {"mark": "wrong", "why": "The limit is 8, not 15."}, ...}
+    {"A001-5f0c2b7e": "right", "A002-91d3aa04": {"mark": "wrong", "why": "The limit is 8, not 15."}, ...}
 
 "mixed" means partly right: the right answer is there, but it is contradicted, incomplete or mixed with
-something false. The report counts these both ways.
+something false. The report counts these both ways. The second half of an ID comes from the answer
+itself, so marks can't be used for other answers by mistake.
+
+    python -m evals blind-differences --answers answers_to_mark.json --marks FILE --marks FILE
+
+writes the answers that two readers marked differently to answers_to_settle.json, next to the first
+file and in the same format. A person marks those, and fair-report takes that file as --settled.
 """
 
 from __future__ import annotations
@@ -18,8 +25,11 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import os
 import re
+import subprocess
 from pathlib import Path
+from typing import Iterable
 
 from citations import CITE_RE
 from evals.dataset import Case
@@ -44,8 +54,23 @@ def _needs_a_mark(row: dict, modes: list[str]) -> bool:
     return row["mode"] in modes and not row.get("error") and row.get("status") != "does_not_fit"
 
 
-def export(rows: dict[str, list[dict]], cases: dict[str, Case], modes: list[str], out_dir: Path) -> int:
+def check_private(folder: Path) -> None:
+    """Refuse a folder where git would pick up the locked questions. Outside a repository, any folder will do."""
+    folder = Path(folder).resolve()
+    existing = next(p for p in (folder, *folder.parents) if p.is_dir())
+    git = subprocess.run(["git", "check-ignore", "-q", str(folder / "answers.json")], cwd=existing, capture_output=True,
+                         text=True, env={**os.environ, "LC_ALL": "C"})
+    if git.returncode != 0 and "not a git repository" not in git.stderr:
+        raise ValueError(f"these answers show locked questions, and git doesn't ignore {folder}. Use another folder, "
+                         "such as one in evals/results")
+
+
+def export(rows: dict[str, list[dict]], cases: dict[str, Case], modes: list[str], out_dir: Path, key_dir: Path) -> int:
     """Write the two files for the scored rows of each run. Returns the number of answers to mark."""
+    out, key_folder = Path(out_dir).resolve(), Path(key_dir).resolve()
+    if out == key_folder or out in key_folder.parents or key_folder in out.parents:
+        raise ValueError("the key says who wrote what, so its folder and the reader's can't be the same or inside "
+                         "each other")
     written_by: dict[tuple[str, str], list[dict]] = {}
     for run, run_rows in rows.items():
         for row in run_rows:
@@ -56,27 +81,54 @@ def export(rows: dict[str, list[dict]], cases: dict[str, Case], modes: list[str]
     random.Random(SEED).shuffle(order)
     answers, key = [], {}
     for n, (case_id, text) in enumerate(order, start=1):
-        case, answer_id = cases[case_id], f"A{n:03d}"
+        case, answer_id = cases[case_id], f"A{n:03d}-{_sha(f'{case_id} {text}')[:8]}"
         answers.append({"id": answer_id, "question": case.question, "reference_answer": case.reference_answer,
                         "evidence": [e.model_dump() for f in case.expected_facts for e in f.evidence], "answer": text})
         key[answer_id] = {"answer_sha256": _sha(text), "written_by": written_by[case_id, text]}
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "answers_to_mark.json").write_text(json.dumps(answers, indent=1, ensure_ascii=False) + "\n")
-    (out_dir / "key.json").write_text(json.dumps({"modes": modes, "answers": key}, indent=1) + "\n")
+    out.mkdir(parents=True, exist_ok=True)
+    key_folder.mkdir(parents=True, exist_ok=True)
+    _write_answers(out / "answers_to_mark.json", answers)
+    (key_folder / "key.json").write_text(json.dumps({"modes": modes, "answers": key}, indent=1) + "\n")
     return len(answers)
 
 
-def load_marks(path: Path, key: dict) -> dict[str, str]:
-    """{answer ID: mark}. Every answer in the key needs exactly one known mark."""
-    raw = json.loads(Path(path).read_text())
+def _write_answers(path: Path, answers: list[dict]) -> None:
+    path.write_text(json.dumps(answers, indent=1, ensure_ascii=False) + "\n")
+
+
+def load_marks(path: Path, ids: Iterable[str]) -> dict[str, str]:
+    """{answer ID: mark}. Each of these answers needs exactly one known mark."""
+    def once(pairs: list[tuple]) -> dict:
+        names = [name for name, _ in pairs]
+        if (twice := sorted({n for n in names if names.count(n) > 1})):
+            raise ValueError(f"{path}: {', '.join(twice[:5])} is marked twice")
+        return dict(pairs)
+
+    ids, raw = set(ids), json.loads(Path(path).read_text(), object_pairs_hook=once)
     marks = {i: m["mark"] if isinstance(m, dict) else m for i, m in raw.items()}
     problems = [f"{len(ids)} {what} ({', '.join(sorted(ids)[:5])})" for what, ids in (
-        ("answers have no mark", key["answers"].keys() - marks.keys()),
-        ("marks are for unknown answers", marks.keys() - key["answers"].keys()),
+        ("answers have no mark", ids - marks.keys()),
+        ("marks are for unknown answers", marks.keys() - ids),
         (f"marks aren't one of {', '.join(MARKS)}", {i for i, m in marks.items() if m not in MARKS})) if ids]
     if problems:
         raise ValueError(f"{path}: {'; '.join(problems)}")
     return marks
+
+
+def differences(first: dict[str, str], second: dict[str, str]) -> list[str]:
+    """The answers that two readers marked differently."""
+    return sorted(i for i, mark in first.items() if second[i] != mark)
+
+
+def export_differences(answers_file: Path, marks_files: list) -> tuple[Path, int, int]:
+    """Write those answers as the readers saw them, without the marks. Returns the file, their number and the total."""
+    if len(marks_files) != 2:
+        raise ValueError("this compares exactly two marks files")
+    answers = json.loads(Path(answers_file).read_text())
+    differ = differences(*(load_marks(path, (a["id"] for a in answers)) for path in marks_files))
+    path = Path(answers_file).with_name("answers_to_settle.json")
+    _write_answers(path, [a for a in answers if a["id"] in differ])
+    return path, len(differ), len(answers)
 
 
 def apply_marks(rows: dict[str, list[dict]], key: dict, marks: dict[str, str], mixed_counts: bool) -> dict:

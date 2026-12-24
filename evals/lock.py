@@ -2,19 +2,24 @@
 evals/lock.py — The rules for running a set's locked questions.
 
 The locked questions run once per model, after everything else is final. Their
-file is private until then. RUNS_FILE is a local record, ignored by git, of
-which models have started or finished a locked run.
+file is private until then. The set's manifest says which approaches run and how
+often. Every model runs with the settings and versions of the first one.
+RUNS_FILE is a local record, ignored by git, of which models have started or
+finished a locked run.
 """
 
 from __future__ import annotations
 
+import fcntl
 import json
 import subprocess
+from contextlib import ExitStack, contextmanager
+from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
-from evals.dataset import EVALS, Case, LockedQuestionsError, question_set
+from evals.dataset import EVALS, Case, LockedQuestionsError, corpus_manifest, question_set
 
 RUNS_FILE = EVALS / "results" / "locked_runs.json"
 
@@ -31,11 +36,37 @@ def _runs() -> list[dict]:
     return json.loads(RUNS_FILE.read_text()) if RUNS_FILE.exists() else []
 
 
-def _save(runs: list[dict]) -> None:
-    RUNS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    partial = RUNS_FILE.with_suffix(".partial")
-    partial.write_text(json.dumps(runs, indent=2))
-    partial.replace(RUNS_FILE)
+def save_json(path: Path, data: Any) -> None:
+    """Replace a file in one step, so that a crash leaves the old one or the new one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_suffix(".partial")
+    partial.write_text(json.dumps(data, indent=2))
+    partial.replace(path)
+
+
+@contextmanager
+def only_one(*paths: Path):
+    """Hold these lock files, or raise ValueError if another process has one. A crash releases them."""
+    with ExitStack() as stack:
+        for path in paths:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            file = stack.enter_context(open(path, "a"))
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ValueError(f"Another run is using {path}. Wait for it to finish.") from None
+        yield
+
+
+def new_start(env: dict, resume_reason: Optional[str] = None) -> dict:
+    """One start of a run and the versions it uses. env: from runner.environment()."""
+    return {"at": now(), "commit": env["git_commit"], "digest": env["model"]["digest"],
+            "ollama_version": env["ollama_version"], "resume_reason": resume_reason}
+
+
+def _settings(cfg) -> dict:
+    """What has to be the same for every model."""
+    return {k: v for k, v in json.loads(json.dumps(asdict(cfg))).items() if k not in ("out_dir", "generator_model")}
 
 
 def _find(runs: list[dict], set_name: str, model: dict) -> Optional[dict]:
@@ -44,11 +75,13 @@ def _find(runs: list[dict], set_name: str, model: dict) -> Optional[dict]:
                  and (x["digest"] == model["digest"] or x["model"] == model["name"])), None)
 
 
-def check(cfg, locked_file: str | Path | None, model: dict, resume_reason: Optional[str] = None) -> list[Case]:
+def check(cfg, locked_file: str | Path | None, env: dict, resume_reason: Optional[str] = None) -> list[Case]:
     """The locked questions, or LockedQuestionsError with the rule that forbids the run.
 
-    cfg: the run's EvalConfig. model: its exact name and digest, from runner.model_identity().
+    cfg: the run's EvalConfig. env: the versions in use, from runner.environment().
     """
+    model = env["model"]
+
     def refuse(why: str):
         raise LockedQuestionsError(why)
 
@@ -58,7 +91,14 @@ def check(cfg, locked_file: str | Path | None, model: dict, resume_reason: Optio
         refuse("Locked questions only run under the fair conditions, so leave out --no-fair.")
     if cfg.case_ids or cfg.tags:
         refuse("Locked questions run all together, so leave out --cases and --tags.")
-    cases = question_set(cfg.question_set).cases("locked", locked_file=locked_file)
+    questions = question_set(cfg.question_set)
+    cases = questions.cases("locked", locked_file=locked_file)
+    required = corpus_manifest(questions.corpus_dir)["locked"]
+    for name in ("modes", "repeats"):
+        if name not in required:
+            refuse(f"The set's manifest doesn't say which {name} its locked questions need.")
+        if getattr(cfg, name) != required[name]:
+            refuse(f"The set's manifest asks for {name} {required[name]}, not {getattr(cfg, name)}.")
     unapproved = sum(c.review_status != "approved" for c in cases)
     if unapproved:
         refuse(f"{unapproved} of the {len(cases)} locked questions have labels that aren't approved.")
@@ -67,9 +107,12 @@ def check(cfg, locked_file: str | Path | None, model: dict, resume_reason: Optio
     if not model["digest"]:
         refuse(f"Ollama doesn't list the model {model['name']}, so its exact version can't be recorded. "
                "Is Ollama running?")
+    if not env["ollama_version"]:
+        refuse("Ollama doesn't say which version it is, so it can't be recorded.")
 
     out_dir = Path(cfg.out_dir).resolve()
-    earlier = _find(_runs(), cfg.question_set, model)
+    runs = _runs()
+    earlier = _find(runs, cfg.question_set, model)
     if earlier is None:
         if (out_dir / "records.jsonl").exists():
             refuse(f"{out_dir} already holds answers, but {RUNS_FILE.name} has no locked run for this model. "
@@ -80,30 +123,40 @@ def check(cfg, locked_file: str | Path | None, model: dict, resume_reason: Optio
         refuse(f"{earlier['model']} has an unfinished locked run. Resume it with --out {earlier['out_dir']}.")
     elif not (resume_reason or "").strip():
         refuse("This locked run was interrupted. Say why with --resume-reason, and it continues where it stopped.")
+
+    first = earlier or next((x for x in runs if x["set"] == cfg.question_set), None)
+    if first:
+        then = {**first["settings"], **first["starts"][0], "locked_sha256": first["locked_sha256"]}
+        now = {**_settings(cfg), **new_start(env), "locked_sha256": questions.locked_sha256()}
+        ignore = {"at", "resume_reason"} | (set() if earlier else {"digest"})
+        changed = [name for name in now if name not in ignore and now[name] != then.get(name)]
+        if changed:
+            refuse(f"The first locked run on this set ({first['model']}) started with other settings or versions "
+                   f"({', '.join(f'{name}: {then.get(name)}' for name in changed)}). Use the same ones.")
     return cases
 
 
-def record_start(cfg, model: dict, resume_reason: Optional[str] = None) -> dict:
-    runs = _runs()
+def record_start(cfg, env: dict, resume_reason: Optional[str] = None) -> dict:
+    runs, model = _runs(), env["model"]
     entry = _find(runs, cfg.question_set, model)
     if entry is None:
         entry = {"set": cfg.question_set, "model": model["name"], "digest": model["digest"],
                  "locked_sha256": question_set(cfg.question_set).locked_sha256(),
-                 "out_dir": str(Path(cfg.out_dir).resolve()), "starts": [], "completed": None}
+                 "out_dir": str(Path(cfg.out_dir).resolve()), "settings": _settings(cfg), "starts": [],
+                 "completed": None}
         runs.append(entry)
-    entry["starts"].append({"at": _now(), "commit": _git("rev-parse", "HEAD"),
-                            "resume_reason": resume_reason if entry["starts"] else None})
-    _save(runs)
+    entry["starts"].append(new_start(env, resume_reason if entry["starts"] else None))
+    save_json(RUNS_FILE, runs)
     return entry
 
 
-def record_finish(cfg, model: dict) -> dict:
+def record_finish(cfg, env: dict) -> dict:
     runs = _runs()
-    entry = _find(runs, cfg.question_set, model)
-    entry["completed"] = _now()
-    _save(runs)
+    entry = _find(runs, cfg.question_set, env["model"])
+    entry["completed"] = now()
+    save_json(RUNS_FILE, runs)
     return entry
 
 
-def _now() -> str:
+def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")

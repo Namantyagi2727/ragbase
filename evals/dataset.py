@@ -249,8 +249,9 @@ class QuestionSet:
     """A corpus with its manifest, its questions and its label revisions.
 
     The questions in the repository are the "dev" part. A set may also have a
-    "locked" part: its file stays private until the final run, and the manifest
-    holds only its checksum, as {"locked": {"sha256": "..."}}.
+    "locked" part: its file stays private until the final run. The manifest holds
+    its checksum and how it must be run (see evals/lock.py), as
+    {"locked": {"sha256": "...", "repeats": 1, "modes": ["standard", ...]}}.
     """
 
     name: str
@@ -265,8 +266,12 @@ class QuestionSet:
         cases = _load(self.cases_file, Case) if part == "dev" else self._locked_cases(locked_file)
         # Both parts share one revisions file, so skip revisions that belong to the other part.
         ids = {c.id for c in cases}
-        revisions = [r for r in load_revisions(self.revisions_file) if r.case_id in ids]
-        return apply_revisions(cases, revisions, labels, include_proposed)
+        try:
+            revisions = [r for r in load_revisions(self.revisions_file) if r.case_id in ids]
+            return apply_revisions(cases, revisions, labels, include_proposed)
+        except (ValueError, KeyError):                  # the details would quote the label
+            raise ValueError(f"A label revision in {self.revisions_file.name} can't be read or doesn't fit its "
+                             "question. It isn't shown, because it could belong to a locked question.") from None
 
     def locked_sha256(self) -> Optional[str]:
         return corpus_manifest(self.corpus_dir).get("locked", {}).get("sha256")
@@ -285,10 +290,13 @@ class QuestionSet:
             raise LockedQuestionsError("The locked question file doesn't match the checksum in the set's manifest. "
                                        "It was changed after it was locked, or it's the wrong file.")
         try:
-            return _parse(data.decode(), Case)
+            cases = _parse(data.decode(), Case)
         except (ValidationError, UnicodeDecodeError):   # the details would quote the questions
             raise LockedQuestionsError("The locked question file matches its checksum but isn't a valid "
                                        "cases file.") from None
+        if len({c.id for c in cases}) < len(cases):
+            raise LockedQuestionsError("Some of the locked questions have the same ID.")
+        return cases
 
 
 def question_set(name: str = "small") -> QuestionSet:

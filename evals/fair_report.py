@@ -2,11 +2,11 @@
 evals/fair_report.py — The report of the fair test, made from saved records only.
 
     python -m evals fair-report --run llama=DIR --run qwen=DIR --run gemma=DIR --out DIR \
-        [--locked-file PATH] [--key KEY.json --marks NAME=MARKS.json ...]
+        [--locked-file PATH] [--key KEY.json --marks NAME=MARKS.json ... [--settled MARKS.json]]
 
 One run per model, all on the same questions. The main result is how much more often the agent is
-right than a single search, averaged over the models. RULES says how a conclusion is reached, and
-conclude() is the only place that words one.
+right than a single search, averaged over the models. RULES says how a conclusion is reached.
+conclude() decides it for one scoring, and agree() words it.
 """
 
 from __future__ import annotations
@@ -47,6 +47,13 @@ RULES = [
     "**Not worth it** is only said if the whole range is below a gain of 10 points, and there are enough questions "
     "to have noticed such a gain.",
     f"Everything else is **{NOT_SHOWN}**. That means this test can't tell, not that the two do as well as each other.",
+    "Whether there is a clear difference and whether the agent is worth it are compared between the scorings one by "
+    f"one. If the scorings don't agree on one of them, that part \"{DEPENDS}\".",
+    "An answer that takes longer than the time limit counts as wrong and isn't asked again. An agent that runs out of "
+    "time while improving an answer also counts as wrong, although it had a first version.",
+    "A prompt too long for the window counts as a wrong answer. A lost connection or an error from the model server "
+    "stops the run, and the answer is asked again. It only counts as wrong if the same answer fails the same way again "
+    "while the server works.",
 ]
 
 
@@ -73,14 +80,25 @@ def exact_p(units: list[int]) -> float:
     return sum(ways for total, ways in totals.items() if abs(total) >= abs(sum(units))) / sum(totals.values())
 
 
-def conclude(low: float, high: float, p: float, level: float, questions: int) -> str:
-    """The only wording a result can get. See RULES."""
-    said = []
+def conclude(low: float, high: float, p: float, level: float, questions: int) -> dict:
+    """The two parts of a conclusion. See RULES."""
+    clear = NOT_SHOWN
     if p < level and (low > 0 or high < 0):
-        said.append("clear gain" if low > 0 else "clear loss")
+        clear = "clear gain" if low > 0 else "clear loss"
     # If the agent won one question in ten and lost none, too small a test could easily show no win at all.
     enough = (1 - WORTH) ** questions <= level / 2
-    if high < WORTH and enough:
+    return {"clear": clear, "not_worth_it": high < WORTH and enough}
+
+
+def agree(parts: list[dict]) -> str:
+    """The only wording a conclusion can get: what all these scorings say, and on what they differ."""
+    clear, not_worth_it = ({p[name] for p in parts} for name in ("clear", "not_worth_it"))
+    if len(clear) > 1 and len(not_worth_it) > 1:
+        return DEPENDS
+    said = [f"whether there is a clear difference {DEPENDS}"] if len(clear) > 1 else [*(clear - {NOT_SHOWN})]
+    if len(not_worth_it) > 1:
+        said.append(f"whether it is worth it {DEPENDS}")
+    elif True in not_worth_it:
         said.append("not worth it")
     return ", ".join(said) or NOT_SHOWN
 
@@ -89,10 +107,11 @@ def _result(units: dict[str, int], scale: int, level: float) -> dict:
     values = list(units.values())
     low, high = difference_range(values, scale, level)
     p = exact_p(values)
+    parts = conclude(low, high, p, level, len(values))
     return {"questions": len(values), "difference": sum(values) / (scale * len(values)), "low": low, "high": high,
             "range": f"{100 * (1 - level):.1f}%".replace(".0%", "%"), "exact_test_p": p,
             "wins": [q for q, u in units.items() if u > 0], "losses": [q for q, u in units.items() if u < 0],
-            "conclusion": conclude(low, high, p, level, len(values))}
+            "parts": parts, "conclusion": agree([parts])}
 
 
 def compare(right: dict, names: list[str], questions: list[str], repeats: int) -> dict:
@@ -107,6 +126,13 @@ def compare(right: dict, names: list[str], questions: list[str], repeats: int) -
 # --- reading the runs -------------------------------------------------------
 
 _OWN = {"out_dir", "generator_model", "modes", "label"}       # what may differ between the models' runs
+
+
+def _starts(meta: dict) -> list[dict]:
+    """The versions in use at every start of a run. A run from before starts were kept has only its environment."""
+    env = meta["environment"]
+    return meta.get("starts") or [{"commit": env["git_commit"], "digest": env["model"]["digest"],
+                                   "ollama_version": env["ollama_version"]}]
 
 
 def load(runs: list[tuple[str, Path]], labels: str, locked_file: Optional[str]) -> tuple[dict, dict]:
@@ -126,6 +152,12 @@ def load(runs: list[tuple[str, Path]], labels: str, locked_file: Optional[str]) 
         found = [(r["mode"], r["case_id"], r["repeat"]) for r in rows[name]]
         if set(found) != expected or len(found) != len(expected):
             raise ValueError(f"{name} isn't finished or has extra answers: {len(found)} answers, {len(expected)} expected")
+        if len({start["digest"] for start in _starts(metas[name])}) > 1:
+            raise ValueError(f"{name} was continued with another model (digest)")
+    for field in ("commit", "ollama_version"):
+        used = {start[field] for meta in metas.values() for start in _starts(meta)}
+        if len(used) > 1:
+            raise ValueError(f"the runs used more than one {field}: {', '.join(sorted(map(str, used)))}")
     first, *others = metas
     for name in others:
         a, b = metas[first], metas[name]
@@ -163,6 +195,8 @@ def _costs(rows: list[dict]) -> dict:
         "line_too_long": sum(bool(r["answer_line_too_long"]) for r in answers),
         "simple_route": sum(r.get("route") == "simple" for r in answers) if any("route" in r for r in answers) else None,
         "errors": sum(bool(r.get("error")) for r in answers),
+        "prompt_too_long": sum(str(r.get("error")).startswith("PromptTooLongError") for r in answers),
+        "asked_again": sum(bool(r.get("failed_attempts")) for r in answers),
         "prompt_may_be_cut": sum(bool(r["prompt_may_be_cut"]) for r in answers),
         "thinking_found": sum(bool(r["thinking_found"]) for r in answers),
         "wrong_because": dict(Counter(r["score_reason"].split(":")[0] for r in answers if not r["keyword_correct"])),
@@ -174,8 +208,36 @@ def _costs(rows: list[dict]) -> dict:
     }
 
 
+def _readings(key_file: Optional[str], marks_files: list[tuple[str, str]], settled_file: Optional[str]) -> tuple:
+    """The key, {reader: marks}, and how many answers were read, marked differently and settled by a person."""
+    if not marks_files and not settled_file:
+        return {}, {}, None
+    if not key_file:
+        raise ValueError("marks need the key file that was written with the answers (--key)")
+    key = json.loads(Path(key_file).read_text())
+    if not {AGENT, SEARCH} <= set(key["modes"]):
+        raise ValueError(f"the marks must cover both {SEARCH} and {AGENT}")
+    readings: dict[str, dict] = {}
+    for reader, path in marks_files:
+        if reader in readings or reader == "settled":
+            raise ValueError(f"two marks files are called {reader}")
+        readings[reader] = blind.load_marks(path, key["answers"])
+    counts = {"answers": len(key["answers"]), "differ": None, "settled": 0}
+    if len(readings) == 2:
+        differ = blind.differences(*readings.values())
+        counts["differ"] = len(differ)
+        if settled_file:
+            first = next(iter(readings.values()))
+            readings["settled"] = first | blind.load_marks(settled_file, differ)
+            counts["settled"] = len(differ)
+    elif settled_file:
+        raise ValueError("settled marks need the two readings that they settle (--marks twice)")
+    return key, readings, counts
+
+
 def build(runs: list[tuple[str, Path]], out_dir: Path, labels: str = "1.0", locked_file: Optional[str] = None,
-          key_file: Optional[str] = None, marks_files: Iterable[tuple[str, str]] = ()) -> dict:
+          key_file: Optional[str] = None, marks_files: Iterable[tuple[str, str]] = (),
+          settled_file: Optional[str] = None) -> dict:
     metas, rows = load(runs, labels, locked_file)
     names = list(metas)
     cfg, questions = metas[names[0]]["config"], metas[names[0]]["cases"]
@@ -183,19 +245,10 @@ def build(runs: list[tuple[str, Path]], out_dir: Path, labels: str = "1.0", lock
 
     scorings = {SCORER: {(name, r["mode"], r["case_id"], r["repeat"]): bool(r["keyword_correct"])
                          for name in names for r in rows[name] if r.get("status") != "does_not_fit"}}
-    marks_files = list(marks_files)
-    if marks_files and not key_file:
-        raise ValueError("marks need the key file that was written with the answers (--key)")
-    for reader, path in marks_files:
-        key = json.loads(Path(key_file).read_text())
-        if not {AGENT, SEARCH} <= set(key["modes"]):
-            raise ValueError(f"the marks must cover both {SEARCH} and {AGENT}")
-        marks = blind.load_marks(path, key)
+    key, readings, counts = _readings(key_file, list(marks_files), settled_file)
+    for reader, marks in readings.items():
         for mixed, words in ((True, "right"), (False, "wrong")):
-            label = f"{reader}, partly right counts as {words}"
-            if label in scorings:
-                raise ValueError(f"two marks files are called {reader}")
-            scorings[label] = blind.apply_marks(rows, key, marks, mixed)
+            scorings[f"{reader}, partly right counts as {words}"] = blind.apply_marks(rows, key, marks, mixed)
 
     results = {}
     for label, right in scorings.items():
@@ -209,8 +262,7 @@ def build(runs: list[tuple[str, Path]], out_dir: Path, labels: str = "1.0", lock
                           **compare(right, names, questions, cfg["repeats"])}
 
     def overall(pick) -> str:
-        said = {pick(r)["conclusion"] for r in results.values()}
-        return said.pop() if len(said) == 1 else DEPENDS
+        return agree([pick(r)["parts"] for r in results.values()])
 
     out = {
         "questions": {"set": cfg["question_set"], "part": cfg["part"], "count": len(questions), "repeats": cfg["repeats"]},
@@ -221,6 +273,7 @@ def build(runs: list[tuple[str, Path]], out_dir: Path, labels: str = "1.0", lock
         "settings": {k: v for k, v in cfg.items() if k not in _OWN},
         "costs": {name: {mode: _costs([r for r in rows[name] if r["mode"] == mode])
                          for mode in NAMES if mode in metas[name]["config"]["modes"]} for name in names},
+        "readings": counts,
         "scorings": results,
     }
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -229,11 +282,14 @@ def build(runs: list[tuple[str, Path]], out_dir: Path, labels: str = "1.0", lock
     return out
 
 
-def export_blind(runs: list[tuple[str, Path]], out_dir: Path, modes: list[str], labels: str = "1.0",
+def export_blind(runs: list[tuple[str, Path]], out_dir: Path, key_dir: Path, modes: list[str], labels: str = "1.0",
                  locked_file: Optional[str] = None) -> int:
     metas, rows = load(runs, labels, locked_file)
-    cases = run_cases(next(iter(metas.values())), labels, locked_file=locked_file)
-    return blind.export(rows, cases, modes, out_dir)
+    first = next(iter(metas.values()))
+    if first["config"]["part"] == "locked":
+        for folder in (out_dir, key_dir):
+            blind.check_private(folder)
+    return blind.export(rows, run_cases(first, labels, locked_file=locked_file), modes, out_dir, key_dir)
 
 
 # --- wording ----------------------------------------------------------------
@@ -266,6 +322,10 @@ def _markdown(out: dict) -> str:
           f"{q['count']} questions, {q['repeats']} time(s) each. Question set `{q['set']}`, {q['part']} part."]
     if len(out["scorings"]) == 1:
         md += ["", f"> **Nobody has read the answers yet.** This is by {SCORER} only, which can miss wrong answers."]
+    if (read := out["readings"]) and read["differ"] is not None:
+        settled = (f"A person settled those {read['settled']}." if read["settled"] else
+                   "Nobody has settled them yet." if read["differ"] else "")
+        md += ["", f"The two readings differ on {read['differ']} of {read['answers']} answers. {settled}".strip()]
     if q["part"] != "locked":
         md += ["", "> **These questions were used during development**, so this isn't the result of the fair test."]
     md += _table(["Conclusion", *out["scorings"], "Overall"], [
@@ -274,19 +334,23 @@ def _markdown(out: dict) -> str:
           for name in names)])
 
     md += ["## What each approach cost", "",
-           "Times are for one answer. Calls and tokens are averages per answer. An answer that failed counts as wrong."]
+           "Times are for one answer. Calls and tokens are averages per answer. An answer that failed counts as wrong. "
+           "Errors include prompts that were too long to send."]
     limit = next(iter(out["models"].values()))["app_time_limit_s"]
     compared = [(name, mode, c) for name in names for mode, c in out["costs"][name].items() if mode != BARE]
     md += _table(["Model", "Approach", "Right", "Median (s)", "95th percentile (s)", "Model calls", "Prompt tokens",
-                  "Answer tokens", f"Over {limit:g} s", "Errors", "Doesn't fit"], [
+                  "Answer tokens", f"Over {limit:g} s", "Errors", "Prompt too long", "Doesn't fit"], [
         [name, NAMES[mode], f"{c['right']}/{c['answers']}" if c["answers"] else "—", _num(c["median_s"]), _num(c["p95_s"]),
          _num(c["model_calls"]), _num(c["prompt_tokens"], 0), _num(c["answer_tokens"], 0), c["over_time_limit"],
-         c["errors"], c["does_not_fit"]["answers"] if c["does_not_fit"] else 0] for name, mode, c in compared])
+         c["errors"], c["prompt_too_long"], c["does_not_fit"]["answers"] if c["does_not_fit"] else 0] for name, mode, c in compared])
     for name, mode, c in compared:
         if (d := c["does_not_fit"]):
             md.append(f"- **{name}, {NAMES[mode].lower()}, doesn't fit** ({d['answers']} times): about "
                       f"{d['estimated_tokens']:,} tokens, against a window of {d['window']:,} with {d['answer_room']:,} kept "
                       "for the answer. It was never sent, so it is neither right nor wrong.")
+        if c["asked_again"]:
+            md.append(f"- **{name}:** the {NAMES[mode].lower()} was asked again for {c['asked_again']} "
+                      f"answer{'s' if c['asked_again'] > 1 else ''}, because the model server had failed.")
         if c["simple_route"] is not None:
             md.append(f"- **{name}:** the agent took its simple route, one search like the single search, for "
                       f"{c['simple_route']} of {c['answers']} answers.")
@@ -326,7 +390,7 @@ def _markdown(out: dict) -> str:
         for name, mode, c in every])
 
     md += ["## How the conclusions are reached", "", *(f"- {rule}" for rule in RULES),
-           f"- If the scorings lead to different conclusions, the result is \"{DEPENDS}\"." , "", "## The runs", ""]
+           "", "## The runs", ""]
     md += [f"- {name}: `{x['name']}`, digest `{x['digest']}`, commit `{x['commit']}`" for name, x in out["models"].items()]
     s = out["settings"]
     md += [f"- Every approach: up to {s['top_k']} passages of {s['chunk_size']} characters, window {s['num_ctx']:,}, replies up to "

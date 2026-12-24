@@ -241,6 +241,10 @@ def _get_cross_encoder(model_name: str):
     return _cross_encoder_cache[model_name]
 
 
+class RerankingError(RuntimeError):
+    """The reranker failed, and the caller asked not to go on without it."""
+
+
 class CrossEncoderReranker(BaseRetriever):
     """Re-ranks a fused candidate pool from HybridRetriever with a cross-encoder."""
 
@@ -250,6 +254,7 @@ class CrossEncoderReranker(BaseRetriever):
     top_k: int = config.TOP_K
     candidate_k: int = config.CANDIDATE_POOL
     model_name: str = config.RERANK_MODEL
+    fallback: bool = True       # when the reranker fails, use the fused order instead of stopping
 
     def sources(self) -> list[str]:
         return self.base_retriever.sources()
@@ -265,6 +270,8 @@ class CrossEncoderReranker(BaseRetriever):
             ce = _get_cross_encoder(self.model_name)
             scores = ce.predict([(query, d.page_content) for d in candidates])
         except Exception as e:
+            if not self.fallback:
+                raise RerankingError(f"the reranker failed ({type(e).__name__})") from e
             log.warning("Reranking failed (%s), using fused order.", type(e).__name__)
             return candidates[:k]
         ranked = sorted(zip(scores, candidates, strict=True), key=lambda x: x[0], reverse=True)[:k]
@@ -365,6 +372,7 @@ def get_retriever(
     embeddings: Optional[Embeddings] = None,
     candidate_pool: int = config.CANDIDATE_POOL,
     rerank_model: str = config.RERANK_MODEL,
+    rerank_fallback: bool = True,
 ) -> BaseRetriever:
     """Load indexes and assemble the full retriever stack."""
     vectorstore = load_vectorstore(index_dir, embed_model, embeddings=embeddings)
@@ -381,6 +389,7 @@ def get_retriever(
 
     if reranking:
         return CrossEncoderReranker(
-            base_retriever=hybrid, top_k=top_k, candidate_k=candidate_pool, model_name=rerank_model
+            base_retriever=hybrid, top_k=top_k, candidate_k=candidate_pool, model_name=rerank_model,
+            fallback=rerank_fallback,
         )
     return hybrid

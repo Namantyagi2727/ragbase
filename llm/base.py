@@ -49,7 +49,14 @@ class LLMTimeoutError(LLMError):
 
 
 class LLMResponseError(LLMError):
-    """The backend responded with an error or a malformed payload."""
+    """The backend responded with an error or a malformed payload.
+
+    http_status and detail (what the server said) are only set for HTTP errors from Ollama.
+    """
+
+    def __init__(self, *args, http_status: int | None = None, detail: str = ""):
+        super().__init__(*args)
+        self.http_status, self.detail = http_status, detail
 
 
 class LLMAuthError(LLMError):

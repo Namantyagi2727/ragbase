@@ -28,12 +28,12 @@ DEV = [case(f"D{i}", f"When does the Alpha depot open, version {i}?") for i in r
 LOCKED = [case(f"L{i}", f"{SECRET} Part {i}") for i in range(1, 4)]
 
 
-def write_locked(root, path, cases):
-    """Write a locked question file, and its checksum into the set's manifest."""
+def write_locked(root, path, cases, repeats=1, modes=("standard", "agentic", "everything")):
+    """Write a locked question file, and what the set's manifest says about it."""
     path.write_text("".join(json.dumps(c) + "\n" for c in cases))
     manifest = root / "corpus" / "MANIFEST.json"
     data = json.loads(manifest.read_text())
-    data["locked"] = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    data["locked"] = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "repeats": repeats, "modes": list(modes)}
     manifest.write_text(json.dumps(data))
 
 

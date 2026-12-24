@@ -18,8 +18,10 @@ The second form is the final run: evals/lock.py has its rules. If it is interrup
 --resume-reason. Reports on it also need --locked-file. The fair test's own report takes one finished
 run per model, and optionally the marks of people or models who read the answers blind (evals/blind.py):
 
-    python -m evals blind-export --run NAME=DIR --run NAME=DIR ... --out DIR
-    python -m evals fair-report --run NAME=DIR --run NAME=DIR ... --out DIR [--key FILE --marks NAME=FILE ...]
+    python -m evals blind-export --run NAME=DIR --run NAME=DIR ... --out DIR --key-dir OTHER_DIR
+    python -m evals blind-differences --answers DIR/answers_to_mark.json --marks FILE --marks FILE
+    python -m evals fair-report --run NAME=DIR --run NAME=DIR ... --out DIR [--key FILE --marks NAME=FILE ...
+        [--settled FILE]]
 
 Official runs (--label official) are refused unless every selected case has
 review_status "approved".
@@ -139,7 +141,13 @@ def main(argv: list[str] | None = None) -> int:
         cmd.add_argument("--locked-file", default=None, help="the locked questions, for locked runs")
     fair.add_argument("--key", default=None, help="key.json from blind-export")
     fair.add_argument("--marks", action="append", default=[], help="name=marks.json, one per reader; repeatable")
+    fair.add_argument("--settled", default=None, help="a person's marks for the answers from blind-differences")
+    exp.add_argument("--key-dir", required=True, help="folder for the key, which the reader must not see")
     exp.add_argument("--modes", default="standard,agentic", help="whose answers to read")
+
+    dif = sub.add_parser("blind-differences", help="the answers that two readers marked differently, for a person")
+    dif.add_argument("--answers", required=True, help="answers_to_mark.json from blind-export")
+    dif.add_argument("--marks", action="append", required=True, help="a marks file; give two")
 
     cal = sub.add_parser("judge-calibrate", help="judge known-correct and known-incorrect answers")
     cal.add_argument("--out", required=True)
@@ -159,6 +167,7 @@ def _dispatch(args: argparse.Namespace) -> int:
     if args.cmd == "run":
         from evals import lock, runner
         from evals.meter import PromptTooLongError
+        from retriever import RerankingError
 
         limits = {"top_k": args.passages, "max_evidence": args.passages} if args.passages else {}
         cfg = runner.EvalConfig(out_dir=args.out, modes=_csv(args.modes), repeats=args.repeats,
@@ -172,7 +181,7 @@ def _dispatch(args: argparse.Namespace) -> int:
                                 agent_timeout_s=args.timeout, think=args.think, **limits)
         try:
             if args.part == "locked":
-                selected = lock.check(cfg, args.locked_file, runner.model_identity(args.model), args.resume_reason)
+                selected = lock.check(cfg, args.locked_file, runner.environment(cfg), args.resume_reason)
             else:
                 selected = runner.select_cases(cfg)
             unapproved = [c.id for c in selected if c.review_status != "approved"]
@@ -185,7 +194,7 @@ def _dispatch(args: argparse.Namespace) -> int:
                 print(f"Cannot start the run: {problem}", file=sys.stderr)
                 return 3
             runner.run(cfg, locked_file=args.locked_file, resume_reason=args.resume_reason)
-        except (LLMError, PromptTooLongError, ValueError) as e:
+        except (LLMError, PromptTooLongError, RerankingError, ValueError) as e:
             print(f"The run stopped: {e}", file=sys.stderr)
             return 3
         from evals import report
@@ -215,18 +224,24 @@ def _dispatch(args: argparse.Namespace) -> int:
         print(f"Comparison: {Path(args.out) / 'comparison.md'}")
         return 0
 
-    if args.cmd in ("fair-report", "blind-export"):
-        from evals import fair_report
+    if args.cmd in ("fair-report", "blind-export", "blind-differences"):
+        from evals import blind, fair_report
 
-        out_dir = Path(args.out)
         try:
+            if args.cmd == "blind-differences":
+                path, differ, count = blind.export_differences(args.answers, args.marks)
+                print(f"The two readers differ on {differ} of {count} answers: {path}")
+                return 0
+            out_dir = Path(args.out)
             if args.cmd == "blind-export":
-                count = fair_report.export_blind(_pairs(args.run), out_dir, _csv(args.modes), args.labels, args.locked_file)
+                key_dir = Path(args.key_dir)
+                count = fair_report.export_blind(_pairs(args.run), out_dir, key_dir, _csv(args.modes), args.labels,
+                                                 args.locked_file)
                 print(f"{count} answers to mark: {out_dir / 'answers_to_mark.json'}\n"
-                      f"Keep this away from the reader: {out_dir / 'key.json'}")
+                      f"Keep this away from the reader: {key_dir / 'key.json'}")
             else:
                 out = fair_report.build(_pairs(args.run), out_dir, args.labels, args.locked_file, args.key,
-                                        _pairs(args.marks))
+                                        _pairs(args.marks), args.settled)
                 print(f"Conclusion: {out['conclusion']}\nReport: {out_dir / 'fair_report.md'}")
         except ValueError as e:
             print(f"No report: {e}", file=sys.stderr)

@@ -2,6 +2,7 @@
 
 import json
 import random
+import subprocess
 from dataclasses import asdict
 from itertools import product
 
@@ -195,14 +196,57 @@ def test_runs_that_cannot_be_compared_are_refused(tmp_path, questions):
     assert "79 answers, 80 expected" in refused("a")
 
 
+@pytest.mark.parametrize("field", ["commit", "ollama_version", "digest"])
+def test_runs_from_different_versions_are_refused(tmp_path, questions, field):
+    ids = questions(40)
+    for name in "ab":
+        make_run(tmp_path / name, ids, *outcome(40, 0, 0))
+
+    def starts(name, *values):
+        path = tmp_path / name / "config.json"
+        same = {"commit": "c", "ollama_version": "1", "digest": name}
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"starts": [same | v for v in values]}))
+
+    runs = [(n, tmp_path / n) for n in "ab"]
+    starts("a", {}, {})
+    starts("b", {}, {})
+    fair_report.build(runs, tmp_path / "out")
+    starts("b", {}, {field: "other"})                                      # one resumed on another version
+    with pytest.raises(ValueError, match=field):
+        fair_report.build(runs, tmp_path / "out")
+    if field != "digest":
+        starts("b", {field: "other"})
+        with pytest.raises(ValueError, match=field):
+            fair_report.build(runs, tmp_path / "out")
+
+
+def test_answers_that_could_not_be_sent_or_needed_another_attempt_are_counted(tmp_path, questions):
+    def change(rec):
+        if rec["mode"] == "agentic" and rec["case_id"] in ("Q00", "Q01"):
+            return rec | {"error": "PromptTooLongError: a prompt of about 9,000 tokens", "answer": ""}
+        return rec | {"failed_attempts": [{"http_status": 500}]} if rec["case_id"] == "Q02" else rec
+
+    make_run(tmp_path / "m", questions(40), *outcome(40, 0, 0), change=change)
+    out = fair_report.build([("m", tmp_path / "m")], tmp_path / "out")
+    agent = out["costs"]["m"]["agentic"]
+    assert (agent["errors"], agent["prompt_too_long"], agent["asked_again"]) == (2, 2, 1)
+    md = (tmp_path / "out/fair_report.md").read_text()
+    assert "Prompt too long" in md and "the agent was asked again for 1 answer" in md
+    assert "runs out of time while improving an answer" in md and "isn't asked again" in md
+
+
 # --- blind readings ---------------------------------------------------------
 
+def _export(tmp_path, runs, folder="blind"):
+    fair_report.export_blind(runs, tmp_path / folder, tmp_path / f"{folder}-key", ["standard", "agentic"])
+
+
 def _blind(tmp_path, runs, marker):
-    fair_report.export_blind(runs, tmp_path / "blind", ["standard", "agentic"])
+    _export(tmp_path, runs)
     answers = json.loads((tmp_path / "blind/answers_to_mark.json").read_text())
     path = tmp_path / "marks.json"
     path.write_text(json.dumps({a["id"]: marker(a) for a in answers}))
-    return answers, str(tmp_path / "blind/key.json"), str(path)
+    return answers, str(tmp_path / "blind-key/key.json"), str(path)
 
 
 def test_the_reader_sees_each_different_answer_once_and_not_who_wrote_it(tmp_path, questions):
@@ -219,13 +263,13 @@ def test_the_reader_sees_each_different_answer_once_and_not_who_wrote_it(tmp_pat
     answers, key_file, _ = _blind(tmp_path, runs, lambda a: "right")
     assert len(answers) == 45                    # 35 questions with one answer, 5 with two
     assert set(answers[0]) == {"id", "question", "reference_answer", "evidence", "answer"}
-    assert [a["id"] for a in answers] == [f"A{i:03}" for i in range(1, 46)]
+    assert [a["id"].split("-")[0] for a in answers] == [f"A{i:03}" for i in range(1, 46)]
     assert [a["question"] for a in answers] != sorted(a["question"] for a in answers)
     text = (tmp_path / "blind/answers_to_mark.json").read_text()
     assert not any(x in text for x in ("agentic", "standard", "llama", "qwen", "Verification", "[4", "Q00", "correct"))
     key = json.loads(open(key_file).read())
     assert sum(len(a["written_by"]) for a in key["answers"].values()) == 160
-    fair_report.export_blind(runs[::-1], tmp_path / "again", ["standard", "agentic"])
+    _export(tmp_path, runs[::-1], "again")
     assert (tmp_path / "again/answers_to_mark.json").read_text() == text
 
 
@@ -239,6 +283,7 @@ def test_a_reading_that_disagrees_makes_the_conclusion_depend_on_the_scoring(tmp
         "scoring 2.0": "clear gain", "reading 1, partly right counts as right": "clear gain",
         "reading 1, partly right counts as wrong": "not worth it"}
     assert out["conclusion"] == out["model_conclusions"]["m"] == "depends on the scoring"
+
     md = (tmp_path / "out/fair_report.md").read_text()
     assert "**Depends on the scoring.**" in md and "Nobody has read" not in md and md.count("Agent minus single search, in points:") == 3
 
@@ -267,15 +312,121 @@ def test_incomplete_or_foreign_marks_are_refused(tmp_path, questions):
         return str(e.value)
 
     good = json.loads(open(marks).read())
-    for change, message in (({"A001": "maybe"}, "aren't one of right, mixed, wrong"), ({"A999": "right"}, "unknown answers")):
+    first, second = list(good)[:2]
+    for change, message in (({first: "maybe"}, "aren't one of right, mixed, wrong"), ({"A999": "right"}, "unknown answers")):
         (tmp_path / "bad.json").write_text(json.dumps(good | change))
         assert message in refused(marks_files=[("r", tmp_path / "bad.json")])
-    (tmp_path / "bad.json").write_text(json.dumps({k: v for k, v in good.items() if k != "A002"}))
-    assert "1 answers have no mark (A002)" in refused(marks_files=[("r", tmp_path / "bad.json")])
+    (tmp_path / "bad.json").write_text(json.dumps({k: v for k, v in good.items() if k != second}))
+    assert f"1 answers have no mark ({second})" in refused(marks_files=[("r", tmp_path / "bad.json")])
+    (tmp_path / "bad.json").write_text(json.dumps(good)[:-1] + f', "{first}": "wrong"}}')
+    assert f"{first} is marked twice" in refused(marks_files=[("r", tmp_path / "bad.json")])
     assert "key file" in refused(key_file=None)
     records = (tmp_path / "m/records.jsonl").read_text()
     (tmp_path / "m/records.jsonl").write_text(records.replace("The Alpha depot opens at 9", "It opens at 9"))
     assert "key doesn't match" in refused()
+
+
+def test_marks_cannot_be_used_for_the_answers_of_another_export(tmp_path, questions):
+    ids = questions(40)
+    make_run(tmp_path / "first", ids, *outcome(40, 5, 0))
+    make_run(tmp_path / "second", ids, *outcome(40, 5, 0),
+             change=lambda rec: rec | {"answer": rec["answer"].replace("The Alpha", "Our Alpha")})
+    _, _, marks = _blind(tmp_path, [("m", tmp_path / "first")], lambda a: "right")
+    _export(tmp_path, [("m", tmp_path / "second")])                        # as many answers, in the same order
+    with pytest.raises(ValueError, match="have no mark"):
+        fair_report.build([("m", tmp_path / "second")], tmp_path / "out",
+                          key_file=tmp_path / "blind-key/key.json", marks_files=[("r", marks)])
+
+
+def test_the_key_is_kept_apart_from_what_the_reader_gets(tmp_path, questions):
+    make_run(tmp_path / "m", questions(4), *outcome(4, 1, 0, both_right=1))
+    runs, modes = [("m", tmp_path / "m")], ["standard", "agentic"]
+    for key_dir in (tmp_path / "blind", tmp_path / "blind/key", tmp_path):
+        with pytest.raises(ValueError, match="key"):
+            fair_report.export_blind(runs, tmp_path / "blind", key_dir, modes)
+    _export(tmp_path, runs)
+    assert [p.name for p in (tmp_path / "blind").iterdir()] == ["answers_to_mark.json"]
+
+
+def test_locked_answers_are_only_written_where_git_ignores_them(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "results").mkdir(parents=True)
+    (tmp_path / "outside").mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".gitignore").write_text("results/\n")
+    blind.check_private(repo / "results/new/folder")
+    blind.check_private(tmp_path / "outside/new")
+    with pytest.raises(ValueError, match="git doesn't ignore"):
+        blind.check_private(repo / "new/folder")
+
+
+def test_a_locked_export_checks_both_folders(tmp_path, questions, monkeypatch):
+    make_run(tmp_path / "m", questions(4), *outcome(4, 1, 0, both_right=1))
+    metas, rows = fair_report.load([("m", tmp_path / "m")], "1.0", None)
+    metas["m"]["config"]["part"] = "locked"
+    monkeypatch.setattr(fair_report, "load", lambda *a: (metas, rows))
+    monkeypatch.setattr(fair_report, "run_cases", lambda *a, **k: {})
+    seen = []
+    monkeypatch.setattr(blind, "check_private", seen.append)
+    monkeypatch.setattr(blind, "export", lambda *a: 0)
+    _export(tmp_path, [])
+    assert seen == [tmp_path / "blind", tmp_path / "blind-key"]
+
+
+# --- settling what two readings disagree on ---------------------------------
+
+def test_a_person_settles_only_the_answers_on_which_the_readings_differ(tmp_path, questions, capsys):
+    make_run(tmp_path / "m", questions(80), *outcome(80, 20, 2))
+    runs = [("m", tmp_path / "m")]
+    answers, key, first = _blind(tmp_path, runs, lambda a: "right" if "At 7" in a["answer"] else "wrong")
+    good = json.loads(open(first).read())
+    unsure = [i for i, mark in good.items() if mark == "right"][:3]
+    (tmp_path / "two.json").write_text(json.dumps(good | dict.fromkeys(unsure, "mixed")))
+    args = ["--answers", str(tmp_path / "blind/answers_to_mark.json"), "--marks", first, "--marks", str(tmp_path / "two.json")]
+    assert cli(["blind-differences", *args]) == 0 and "3 of 102" in capsys.readouterr().out
+    to_settle = json.loads((tmp_path / "blind/answers_to_settle.json").read_text())
+    assert to_settle == [a for a in answers if a["id"] in unsure]          # as the reader saw them, without any mark
+
+    marks = [("reading 1", first), ("reading 2", tmp_path / "two.json")]
+    unsettled = fair_report.build(runs, tmp_path / "out", key_file=key, marks_files=marks)
+    assert unsettled["readings"] == {"answers": 102, "differ": 3, "settled": 0}
+    assert "The two readings differ on 3 of 102 answers. Nobody has settled them yet." in (tmp_path / "out/fair_report.md").read_text()
+    (tmp_path / "settled.json").write_text(json.dumps(dict.fromkeys(unsure, "wrong")))
+    code = cli(["fair-report", "--run", f"m={tmp_path / 'm'}", "--out", str(tmp_path / "out"), "--key", key,
+                "--marks", f"reading 1={first}", "--marks", f"reading 2={tmp_path / 'two.json'}",
+                "--settled", str(tmp_path / "settled.json")])
+    out = json.loads((tmp_path / "out/fair_report.json").read_text())
+    assert code == 0 and out["readings"] == {"answers": 102, "differ": 3, "settled": 3} and len(out["scorings"]) == 7
+    right = [out["scorings"][f"settled, partly right counts as {w}"]["right"]["m"] for w in ("right", "wrong")]
+    before = unsettled["scorings"]["reading 1, partly right counts as right"]["right"]["m"]
+    assert right[0] == right[1] and sum(x[0] for x in right[0].values()) < sum(x[0] for x in before.values())
+    assert "A person settled those 3" in (tmp_path / "out/fair_report.md").read_text()
+
+
+def test_settling_needs_two_readings_and_exactly_the_answers_that_differ(tmp_path, questions):
+    make_run(tmp_path / "m", questions(40), *outcome(40, 5, 0))
+    runs = [("m", tmp_path / "m")]
+    _, key, marks = _blind(tmp_path, runs, lambda a: "right")
+    good = json.loads(open(marks).read())
+    a, b = list(good)[:2]
+    (tmp_path / "two.json").write_text(json.dumps(good | {a: "wrong"}))
+    for settled, readings, message in (({a: "right"}, 1, "two readings"), ({}, 2, "no mark"), ({a: "right", b: "right"}, 2, "unknown")):
+        (tmp_path / "settled.json").write_text(json.dumps(settled))
+        with pytest.raises(ValueError, match=message):
+            fair_report.build(runs, tmp_path / "out", key_file=key, settled_file=tmp_path / "settled.json",
+                              marks_files=[("one", marks), ("two", tmp_path / "two.json")][:readings])
+
+
+@pytest.mark.parametrize("parts,said", [
+    ([("clear gain", False), ("clear gain", True)], "clear gain, whether it is worth it depends on the scoring"),
+    ([("clear gain", True), ("not shown", True)], "whether there is a clear difference depends on the scoring, not worth it"),
+    ([("clear gain", False), ("clear loss", True)], "depends on the scoring"),
+    ([("not shown", False), ("not shown", True)], "whether it is worth it depends on the scoring"),
+    ([("clear loss", True), ("clear loss", True)], "clear loss, not worth it"),
+    ([("not shown", False), ("not shown", False)], "not shown"),
+])
+def test_the_two_parts_of_a_conclusion_are_compared_separately(parts, said):
+    assert fair_report.agree([{"clear": c, "not_worth_it": w} for c, w in parts]) == said
 
 
 def test_only_the_approaches_that_were_read_get_a_figure_from_a_reading(tmp_path, questions):
@@ -295,12 +446,12 @@ def test_text_to_read_drops_citations_and_notes():
 def test_the_commands_work_from_end_to_end(tmp_path, questions, capsys):
     make_run(tmp_path / "m", questions(40), *outcome(40, 5, 0))
     run = ["--run", f"m={tmp_path / 'm'}"]
-    assert cli(["blind-export", *run, "--out", str(tmp_path / "blind")]) == 0
+    assert cli(["blind-export", *run, "--out", str(tmp_path / "blind"), "--key-dir", str(tmp_path / "key")]) == 0
     answers = json.loads((tmp_path / "blind/answers_to_mark.json").read_text())
     (tmp_path / "marks.json").write_text(json.dumps({a["id"]: "right" for a in answers}))
-    assert cli(["fair-report", *run, "--out", str(tmp_path / "out"), "--key", str(tmp_path / "blind/key.json"),
+    assert cli(["fair-report", *run, "--out", str(tmp_path / "out"), "--key", str(tmp_path / "key/key.json"),
                 "--marks", f"reading 1={tmp_path / 'marks.json'}"]) == 0
-    assert "Conclusion: depends on the scoring" in capsys.readouterr().out and (tmp_path / "out/fair_report.md").exists()
+    assert "Conclusion: whether it is worth it depends on the scoring" in capsys.readouterr().out and (tmp_path / "out/fair_report.md").exists()
     assert cli(["fair-report", "--run", "nonsense", "--out", str(tmp_path / "out")]) == 3
     assert "NAME=PATH" in capsys.readouterr().err
 

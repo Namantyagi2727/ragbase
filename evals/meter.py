@@ -13,7 +13,7 @@ from typing import Any, Optional
 
 from langchain_core.retrievers import BaseRetriever
 
-from llm import ChatModel, LLMError, LLMResult, Message
+from llm import ChatModel, LLMError, LLMResult, LLMUnavailableError, Message
 
 # A piece is up to six letters of a word (three if they are capitals), one digit,
 # one symbol, a line break or a run of spaces.
@@ -39,23 +39,34 @@ def has_thinking(answer: str) -> bool:
     return bool(_THINKING_RE.search(answer))
 
 
+def server_failure(calls: list[dict]) -> Optional[dict]:
+    """The first call that failed because of the server: a lost connection or an HTTP error, but not a timeout."""
+    return next((c for c in calls if c.get("error") == LLMUnavailableError.__name__ or c.get("http_status")), None)
+
+
 class PromptTooLongError(RuntimeError):
     """A prompt leaves too little room for its answer. Not an LLMError, so no approach can absorb it."""
 
 
 class TimedRetriever(BaseRetriever):
-    """Passes searches to `inner` and adds up the time they take."""
+    """Passes searches to `inner`, adds up the time they take and keeps the last error."""
 
     inner: Any
     seconds: float = 0.0
+    searches: int = 0
+    error: Any = None
 
     def sources(self) -> list[str]:
         return self.inner.sources()
 
     def search(self, query: str, k: Optional[int] = None, sources=None) -> list:
         start = time.perf_counter()
+        self.searches += 1
         try:
             return self.inner.search(query, k=k, sources=sources)
+        except Exception as e:
+            self.error = e
+            raise
         finally:
             self.seconds += time.perf_counter() - start
 
@@ -122,6 +133,8 @@ class MeteredModel:
                                           timeout_s=timeout_s)
         except LLMError as e:
             call["error"] = type(e).__name__
+            if getattr(e, "http_status", None):
+                call.update(http_status=e.http_status, server_said=e.detail)
             raise
         finally:
             call["time_s"] = round(time.perf_counter() - start, 3)

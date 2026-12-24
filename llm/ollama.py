@@ -21,6 +21,15 @@ def _seconds(nanoseconds: int | None) -> float | None:
     return None if nanoseconds is None else nanoseconds / 1e9
 
 
+def _error_text(resp: httpx.Response) -> str:
+    """What the server says went wrong, or the start of a reply that isn't in Ollama's format."""
+    try:
+        text = resp.json()["error"]
+    except (ValueError, KeyError, TypeError):
+        text = resp.text
+    return str(text)[:300]
+
+
 class OllamaChatModel:
     backend = "ollama"
 
@@ -91,12 +100,10 @@ class OllamaChatModel:
             ) from e
         latency = time.perf_counter() - start
 
-        if resp.status_code == 404:
-            raise LLMResponseError(
-                f"Ollama model '{self.model}' not found — run `ollama pull {self.model}`"
-            )
         if resp.status_code >= 400:
-            raise LLMResponseError(f"Ollama returned HTTP {resp.status_code}")
+            message = (f"Ollama model '{self.model}' not found — run `ollama pull {self.model}`"
+                       if resp.status_code == 404 else f"Ollama returned HTTP {resp.status_code}")
+            raise LLMResponseError(message, http_status=resp.status_code, detail=_error_text(resp))
 
         try:
             data = resp.json()
