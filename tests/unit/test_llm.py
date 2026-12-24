@@ -133,3 +133,29 @@ def test_caller_timeout_can_shorten_but_not_extend_the_configured_timeout():
     assert m._effective_timeout(None) == 30
     assert m._effective_timeout(5) == 5
     assert m._effective_timeout(170) == 30     # the agent's remaining budget must not extend it
+
+
+def test_ollama_sends_extra_options_and_reports_what_the_server_measured():
+    seen = {}
+
+    def handler(request):
+        seen.update(json.loads(request.content))
+        return httpx.Response(200, json={
+            "message": {"content": "ok", "thinking": "hmm"}, "done_reason": "length", "load_duration": 1_500_000_000,
+            "prompt_eval_count": 90, "prompt_eval_cached_count": 60, "prompt_eval_duration": 250_000_000,
+            "eval_count": 5, "eval_duration": 100_000_000,
+        })
+
+    model = OllamaChatModel(model="m", base_url="http://ollama.test", num_ctx=8192, options={"num_predict": 9},
+                            request={"think": False, "truncate": False}, transport=httpx.MockTransport(handler))
+    res = model.complete(MSGS)
+    assert seen["options"]["num_predict"] == 9 and seen["options"]["num_ctx"] == 8192
+    assert seen["think"] is False and seen["truncate"] is False
+    assert (res.load_s, res.prompt_s, res.answer_s) == (1.5, 0.25, 0.1)
+    assert (res.cached_prompt_tokens, res.stop_reason, res.thinking) == (60, "length", True)
+
+
+def test_ollama_leaves_out_what_an_older_server_does_not_report():
+    res = _ollama(lambda request: httpx.Response(200, json={"message": {"content": "ok"}})).complete(MSGS)
+    assert res.load_s is res.prompt_s is res.answer_s is res.cached_prompt_tokens is res.stop_reason is None
+    assert res.thinking is False

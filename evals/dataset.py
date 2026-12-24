@@ -12,11 +12,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 EVALS = Path(__file__).resolve().parent
 CORPUS_DIR = EVALS / "corpus"
@@ -26,6 +27,7 @@ REVISIONS_FILE = EVALS / "label_revisions.jsonl"
 LABEL_VERSIONS = ("1.0", "1.1", "1.2", "1.3")
 VERIFIER_FILE = EVALS / "verifier_cases.jsonl"
 TABULAR_FILE = EVALS / "tabular_cases.jsonl"
+SETS_DIR = EVALS / "sets"      # every question set except the small one: sets/<name>/
 
 ReviewStatus = Literal["proposed", "approved", "rejected"]
 Category = Literal[
@@ -87,10 +89,17 @@ class Case(BaseModel):
     missing_information: list[str] = Field(default_factory=list)
     reference_answer: str
     comparison: Optional[ComparisonSpec] = None
+    verdict: Optional[Literal["yes", "no"]] = None     # the right verdict of a yes/no question
     required: bool = False
     tags: list[str] = Field(default_factory=list)
     review_status: ReviewStatus = "proposed"
     notes: str = ""
+
+    @model_validator(mode="after")
+    def _verdict_needs_an_answer(self) -> Case:
+        if self.verdict is not None and self.answerable != "yes":
+            raise ValueError("verdict is only allowed when answerable is \"yes\"")
+        return self
 
 
 class ChallengeEvidence(BaseModel):
@@ -170,8 +179,12 @@ class TabularCase(BaseModel):
     notes: str = ""
 
 
+def _parse(text: str, model):
+    return [model.model_validate_json(line) for line in text.splitlines() if line.strip()]
+
+
 def _load(path: Path, model):
-    return [model.model_validate_json(line) for line in path.read_text().splitlines() if line.strip()]
+    return _parse(path.read_text(), model)
 
 
 class LabelRevision(BaseModel):
@@ -227,6 +240,67 @@ def load_cases(path: Path = CASES_FILE, labels: str = "1.0", include_proposed: b
     return apply_revisions(cases, load_revisions(), labels, include_proposed)
 
 
+class LockedQuestionsError(RuntimeError):
+    """Locked questions were asked for, and a rule says no. The message never quotes a question."""
+
+
+@dataclass(frozen=True)
+class QuestionSet:
+    """A corpus with its manifest, its questions and its label revisions.
+
+    The questions in the repository are the "dev" part. A set may also have a
+    "locked" part: its file stays private until the final run, and the manifest
+    holds only its checksum, as {"locked": {"sha256": "..."}}.
+    """
+
+    name: str
+    corpus_dir: Path
+    cases_file: Path
+    revisions_file: Path
+
+    def cases(self, part: str = "dev", labels: str = "1.0", include_proposed: bool = False,
+              locked_file: str | Path | None = None) -> list[Case]:
+        if self.name == "small" and part == "dev":
+            return load_cases(labels=labels, include_proposed=include_proposed)
+        cases = _load(self.cases_file, Case) if part == "dev" else self._locked_cases(locked_file)
+        # Both parts share one revisions file, so skip revisions that belong to the other part.
+        ids = {c.id for c in cases}
+        revisions = [r for r in load_revisions(self.revisions_file) if r.case_id in ids]
+        return apply_revisions(cases, revisions, labels, include_proposed)
+
+    def locked_sha256(self) -> Optional[str]:
+        return corpus_manifest(self.corpus_dir).get("locked", {}).get("sha256")
+
+    def _locked_cases(self, path: str | Path | None) -> list[Case]:
+        expected = self.locked_sha256()
+        if not expected:
+            raise LockedQuestionsError(f"The {self.name} set has no locked questions: its manifest gives no checksum.")
+        if path is None:
+            raise LockedQuestionsError("The locked questions are private until the final run. "
+                                       "Give the path of their file with --locked-file.")
+        if not Path(path).is_file():
+            raise LockedQuestionsError(f"There is no locked question file at {path}.")
+        data = Path(path).read_bytes()
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise LockedQuestionsError("The locked question file doesn't match the checksum in the set's manifest. "
+                                       "It was changed after it was locked, or it's the wrong file.")
+        try:
+            return _parse(data.decode(), Case)
+        except (ValidationError, UnicodeDecodeError):   # the details would quote the questions
+            raise LockedQuestionsError("The locked question file matches its checksum but isn't a valid "
+                                       "cases file.") from None
+
+
+def question_set(name: str = "small") -> QuestionSet:
+    if name == "small":
+        return QuestionSet(name, CORPUS_DIR, CASES_FILE, REVISIONS_FILE)
+    known = sorted(p.parent.parent.name for p in SETS_DIR.glob("*/corpus/MANIFEST.json"))
+    if name not in known:
+        raise ValueError(f"unknown question set {name!r}; known: {', '.join(['small', *known])}")
+    root = SETS_DIR / name
+    return QuestionSet(name, root / "corpus", root / "cases.jsonl", root / "label_revisions.jsonl")
+
+
 def load_verifier_cases(path: Path = VERIFIER_FILE) -> list[VerifierCase]:
     return _load(path, VerifierCase)
 
@@ -273,7 +347,7 @@ def manifest_problems(corpus_dir: Path = CORPUS_DIR, tabular_dir: Path = TABULAR
     return problems
 
 
-def case_problems(cases: list[Case]) -> list[str]:
+def case_problems(cases: list[Case], corpus_dir: Path = CORPUS_DIR) -> list[str]:
     """Consistency problems in the RAG cases (not correctness)."""
     problems = []
     ids = [c.id for c in cases]
@@ -287,9 +361,9 @@ def case_problems(cases: list[Case]) -> list[str]:
             problems.append(f"{c.id}: missing_information not described")
         for f in c.expected_facts:
             for ev in f.evidence:
-                if not (CORPUS_DIR / ev.source).exists():
+                if not (corpus_dir / ev.source).exists():
                     problems.append(f"{c.id}/{f.id}: unknown source {ev.source}")
-                elif normalize(ev.quote) not in document_text(ev.source):
+                elif normalize(ev.quote) not in document_text(ev.source, str(corpus_dir)):
                     problems.append(f"{c.id}/{f.id}: quote not found in extracted text of {ev.source}")
             for group in f.keywords:
                 if not any(normalize(k) in normalize(f.statement + " " + c.reference_answer) or

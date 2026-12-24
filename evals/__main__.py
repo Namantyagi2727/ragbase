@@ -8,6 +8,15 @@ RAGBase evaluation command line.
     python -m evals judge evals/results/dev1 --max-items 10 [--estimate] [--rubric 2 --out DIR]
     python -m evals judge-calibrate --out evals/results/judge_calibration.json
 
+Another question set (evals/sets/<name>/) runs under fair conditions, with limits you can set:
+
+    python -m evals run --set large --modes standard,agentic,everything --repeats 3 --model NAME \\
+        --passages 10 --num-ctx 8192 --answer-tokens 1024 --timeout 600 --out evals/results/large-dev
+    python -m evals run --set large --part locked --locked-file PATH --label official ... --out DIR
+
+The second form is the final run: evals/lock.py has its rules. If it is interrupted, repeat it with
+--resume-reason. Reports on it also need --locked-file.
+
 Official runs (--label official) are refused unless every selected case has
 review_status "approved".
 """
@@ -21,8 +30,9 @@ import sys
 from pathlib import Path
 
 import config
-from evals.dataset import LABEL_VERSIONS
+from evals.dataset import LABEL_VERSIONS, LockedQuestionsError
 from evals.metrics import SCORING_VERSIONS
+from llm import LLMError
 
 
 def _csv(value: str) -> list[str]:
@@ -35,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
 
     run = sub.add_parser("run", help="run benchmark cases")
     run.add_argument("--out", required=True)
-    run.add_argument("--modes", default="standard,agentic", help="any of original,standard,agentic")
+    run.add_argument("--modes", default="standard,agentic", help="any of original,standard,agentic,everything,no_documents")
     run.add_argument("--repeats", type=int, default=3)
     run.add_argument("--tags", default="")
     run.add_argument("--cases", default="")
@@ -43,6 +53,22 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--temperature", type=float, default=None, help="override generation temperature (e.g. 0 for debugging)")
     run.add_argument("--seed", type=int, default=1000, help="base seed; repeat i uses seed+i")
     run.add_argument("--no-rerank", action="store_true")
+    run.add_argument("--set", default="small", help="question set: small, or a folder in evals/sets")
+    run.add_argument("--part", default="dev", choices=["dev", "locked"])
+    run.add_argument("--locked-file", default=None, help="the private file with the locked questions")
+    run.add_argument("--resume-reason", default=None, help="why an interrupted locked run is being continued")
+    run.add_argument("--fair", action=argparse.BooleanOptionalAction, default=None,
+                     help="equal limits, approaches in turn, one warm-up (default for every set except small)")
+    run.add_argument("--passages", type=int, default=None,
+                     help="passages the single search and the agent may each read")
+    run.add_argument("--candidate-pool", type=int, default=config.CANDIDATE_POOL)
+    run.add_argument("--chunk-size", type=int, default=config.CHUNK_SIZE)
+    run.add_argument("--chunk-overlap", type=int, default=config.CHUNK_OVERLAP)
+    run.add_argument("--num-ctx", type=int, default=None, help="context window, the same for every approach")
+    run.add_argument("--answer-tokens", type=int, default=None, help="longest reply to any model call")
+    run.add_argument("--timeout", type=float, default=None, help="seconds for one model call, and for a whole agent run")
+    run.add_argument("--think", action=argparse.BooleanOptionalAction, default=None,
+                     help="turn a model's thinking on or off (fair runs turn it off)")
     run.add_argument("--model", default=config.OLLAMA_MODEL)
     run.add_argument("--labels", default="1.0", choices=LABEL_VERSIONS,
                      help="label version for the report written after the run")
@@ -58,6 +84,8 @@ def main(argv: list[str] | None = None) -> int:
     rep.add_argument("--original-from", default=None, help="take original-mode records from this earlier run")
     rep.add_argument("--scoring", default=None, choices=SCORING_VERSIONS,
                      help="scoring implementation version (default: latest)")
+
+    rep.add_argument("--locked-file", default=None, help="the locked questions, for a report on a locked run")
 
     ver = sub.add_parser("verifier", help="verifier challenge set")
     ver.add_argument("--out", required=True)
@@ -86,6 +114,8 @@ def main(argv: list[str] | None = None) -> int:
     cmp_.add_argument("--labels", default="1.3", choices=LABEL_VERSIONS)
     cmp_.add_argument("--scoring", default=None, choices=SCORING_VERSIONS)
 
+    cmp_.add_argument("--locked-file", default=None, help="the locked questions, to compare locked runs")
+
     cal = sub.add_parser("judge-calibrate", help="judge known-correct and known-incorrect answers")
     cal.add_argument("--out", required=True)
     cal.add_argument("--model", default="gemma3:12b")
@@ -93,30 +123,51 @@ def main(argv: list[str] | None = None) -> int:
 
     args = ap.parse_args(argv)
     logging.disable(logging.WARNING)
+    try:
+        return _dispatch(args)
+    except LockedQuestionsError as e:
+        print(f"Refusing the locked questions: {e}", file=sys.stderr)
+        return 2
 
+
+def _dispatch(args: argparse.Namespace) -> int:
     if args.cmd == "run":
-        from evals import runner
-        from evals.dataset import load_cases
+        from evals import lock, runner
+        from evals.meter import PromptTooLongError
 
+        limits = {"top_k": args.passages, "max_evidence": args.passages} if args.passages else {}
         cfg = runner.EvalConfig(out_dir=args.out, modes=_csv(args.modes), repeats=args.repeats,
                                 tags=_csv(args.tags), case_ids=_csv(args.cases), label=args.label,
                                 temperature=args.temperature, base_seed=args.seed,
-                                reranking=not args.no_rerank, generator_model=args.model)
-        selected = runner.select_cases(cfg, load_cases())
-        unapproved = [c.id for c in selected if c.review_status != "approved"]
-        if args.label == "official" and unapproved:
-            print(f"Refusing an official run: {len(unapproved)} selected case(s) are not approved "
-                  f"(e.g. {', '.join(unapproved[:5])}).", file=sys.stderr)
-            return 2
-        problem = runner.preflight(cfg)
-        if problem:
-            print(f"Cannot start the run: {problem}", file=sys.stderr)
+                                reranking=not args.no_rerank, generator_model=args.model,
+                                question_set=args.set, part=args.part, fair=args.fair,
+                                candidate_pool=args.candidate_pool, chunk_size=args.chunk_size,
+                                chunk_overlap=args.chunk_overlap, num_ctx=args.num_ctx,
+                                answer_tokens=args.answer_tokens, call_timeout_s=args.timeout,
+                                agent_timeout_s=args.timeout, think=args.think, **limits)
+        try:
+            if args.part == "locked":
+                selected = lock.check(cfg, args.locked_file, runner.model_identity(args.model), args.resume_reason)
+            else:
+                selected = runner.select_cases(cfg)
+            unapproved = [c.id for c in selected if c.review_status != "approved"]
+            if args.label == "official" and unapproved:
+                print(f"Refusing an official run: {len(unapproved)} selected case(s) are not approved "
+                      f"(e.g. {', '.join(unapproved[:5])}).", file=sys.stderr)
+                return 2
+            problem = runner.preflight(cfg)
+            if problem:
+                print(f"Cannot start the run: {problem}", file=sys.stderr)
+                return 3
+            runner.run(cfg, locked_file=args.locked_file, resume_reason=args.resume_reason)
+        except (LLMError, PromptTooLongError, ValueError) as e:
+            print(f"The run stopped: {e}", file=sys.stderr)
             return 3
-        runner.run(cfg)
         from evals import report
         from evals.metrics import SCORING_VERSION
 
-        report.build(Path(args.out), labels=args.labels, scoring=args.scoring or SCORING_VERSION)
+        report.build(Path(args.out), labels=args.labels, scoring=args.scoring or SCORING_VERSION,
+                     locked_file=args.locked_file)
         print(f"Report: {Path(args.out) / 'report.md'}")
         return 0
 
@@ -128,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
 
         report.build(Path(args.run_dir), out_dir, labels=args.labels, include_proposed=args.include_proposed,
                      original_from=Path(args.original_from) if args.original_from else None,
-                     scoring=args.scoring or SCORING_VERSION)
+                     scoring=args.scoring or SCORING_VERSION, locked_file=args.locked_file)
         print(f"Report: {out_dir / 'report.md'}")
         return 0
 
@@ -137,7 +188,8 @@ def main(argv: list[str] | None = None) -> int:
         from evals.metrics import SCORING_VERSION
 
         runs = [(spec.split("=", 1)[0], Path(spec.split("=", 1)[1])) for spec in args.run]
-        compare.build(runs, Path(args.out), args.labels, args.scoring or SCORING_VERSION)
+        compare.build(runs, Path(args.out), args.labels, args.scoring or SCORING_VERSION,
+                      locked_file=args.locked_file)
         print(f"Comparison: {Path(args.out) / 'comparison.md'}")
         return 0
 

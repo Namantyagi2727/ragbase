@@ -173,9 +173,11 @@ class HybridRetriever(BaseRetriever):
     def _semantic_ids(self, query: str, pool: int, sources: Optional[set]) -> list[str]:
         kwargs: dict = {}
         if sources:
+            # FAISS filters after it searches, so it must rank every passage in the index.
+            # A smaller fetch_k can miss most of a document in a large library.
             kwargs = {
                 "filter": lambda md: md.get("source") in sources,
-                "fetch_k": max(pool * 5, 100),
+                "fetch_k": len(self.chunks_meta),
             }
         docs = self.vectorstore.similarity_search(query, k=pool, **kwargs)
         return [d.metadata["chunk_id"] for d in docs if d.metadata.get("chunk_id") in self._by_id]
@@ -347,6 +349,8 @@ def get_retriever(
     top_k: int = config.TOP_K,
     reranking: bool = config.RERANKING_ENABLED,
     embeddings: Optional[Embeddings] = None,
+    candidate_pool: int = config.CANDIDATE_POOL,
+    rerank_model: str = config.RERANK_MODEL,
 ) -> BaseRetriever:
     """Load indexes and assemble the full retriever stack."""
     vectorstore = load_vectorstore(index_dir, embed_model, embeddings=embeddings)
@@ -358,8 +362,11 @@ def get_retriever(
         tfidf_matrix=tfidf_matrix,
         chunks_meta=chunks_meta,
         top_k=top_k,
+        candidate_pool=candidate_pool,
     )
 
     if reranking:
-        return CrossEncoderReranker(base_retriever=hybrid, top_k=top_k)
+        return CrossEncoderReranker(
+            base_retriever=hybrid, top_k=top_k, candidate_k=candidate_pool, model_name=rerank_model
+        )
     return hybrid

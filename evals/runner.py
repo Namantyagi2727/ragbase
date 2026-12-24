@@ -1,10 +1,19 @@
 """
-evals/runner.py — Run benchmark cases through Standard RAG, Agentic RAG and the original code.
+evals/runner.py — Run a question set through the approaches being compared.
 
-All modes share one index built from evals/corpus with the same embedding
+    standard      one search, one answer
+    agentic       the agent
+    everything    no search: every document of the set in one prompt
+    no_documents  the bare question, to see what the model already knows; never compared
+    original      the code before the upgrade
+
+All modes share one index of the set's corpus with the same embedding
 model, reranker, retrieval settings and generator model. Each answer is
 written as one JSONL record; metrics are computed later from the records
 (evals/report.py), so scoring changes never require re-running models.
+
+A fair run (EvalConfig.fair) also gives every approach the same limits and
+measures them under the same conditions. See EvalConfig and schedule().
 """
 
 from __future__ import annotations
@@ -19,20 +28,34 @@ import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
 import httpx
+from langchain_core.documents import Document
+from pydantic import ValidationError
 
 import config
 import ingest
 import retriever as r
 from agent import AgentSettings, run_agent
+from agent.tools import HybridSearchArgs
 from agent.verifier import numeric_mismatches
-from evals.dataset import CORPUS_DIR, EVALS, Case, corpus_manifest, load_cases
-from llm import ChatModel, LLMError
+from citations import build_evidence
+from evals import lock
+from evals.dataset import EVALS, Case, corpus_manifest, manifest_problems, question_set
+from evals.meter import MeteredModel, TimedRetriever, estimate_tokens, has_thinking
+from llm import ChatModel, LLMError, LLMUnavailableError
 from llm.ollama import OllamaChatModel
 
 REPO = EVALS.parent
+MODES = ("original", "standard", "agentic", "everything", "no_documents")
+ANSWER_ROOM = 1024          # tokens kept free for the answer when a run sets no answer limit
+MAX_PIECES = 999            # citation IDs have at most three digits (citations.CITE_RE)
+REREAD_QUESTION = "Reply with the single word OK."
+
+# Ollama's documented defaults, sent with every fair run because some models ship their own.
+SAMPLING = {"top_k": 40, "top_p": 0.9, "min_p": 0.0, "repeat_penalty": 1.1, "repeat_last_n": 64,
+            "presence_penalty": 0.0, "frequency_penalty": 0.0}
 
 
 @dataclass
@@ -51,13 +74,76 @@ class EvalConfig:
     embed_model: str = config.EMBED_MODEL
     chunk_size: int = config.CHUNK_SIZE
     chunk_overlap: int = config.CHUNK_OVERLAP
+    rerank_model: str = config.RERANK_MODEL
     max_revisions: int = config.AGENT_MAX_REVISIONS
     original_ref: str = "909df31"                # pre-upgrade commit for the baseline mode
     label: str = "development"                   # "official" only after label approval
+    question_set: str = "small"
+    part: str = "dev"                            # or "locked"; see evals/lock.py
+    # A fair run takes the approaches in turn, warms the model up first, starts every prompt with
+    # its own line, and stops rather than let a prompt be cut or a dead server count as wrong answers.
+    # The default is the old way for the small set and a fair run for any other.
+    fair: Optional[bool] = None
+    # Limits, the same for every approach. None becomes the app's own value, or in a fair run the
+    # value on the right.
+    max_evidence: Optional[int] = None           # passages the agent may read in all; fair: top_k
+    num_ctx: Optional[int] = None                # context window; fair: 8192
+    answer_tokens: Optional[int] = None          # longest reply to any call; fair: 1024. App: no limit
+    call_timeout_s: Optional[float] = None       # fair: 600
+    agent_timeout_s: Optional[float] = None      # fair: 600
+    think: Optional[bool] = None                 # fair: False. App: the model decides
+    sampling: Optional[dict] = None              # fair: SAMPLING. App: the model's own
+
+    def __post_init__(self) -> None:
+        if self.fair is None:
+            self.fair = self.question_set != "small"
+        limits = (
+            {"max_evidence": self.top_k, "num_ctx": 8192, "answer_tokens": 1024, "call_timeout_s": 600.0,
+             "agent_timeout_s": 600.0, "think": False, "sampling": dict(SAMPLING)}
+            if self.fair else
+            {"max_evidence": config.AGENT_MAX_EVIDENCE, "num_ctx": config.LLM_NUM_CTX,
+             "call_timeout_s": config.LLM_TIMEOUT_S, "agent_timeout_s": config.AGENT_TIME_BUDGET_S})
+        for name, value in limits.items():
+            if getattr(self, name) is None:
+                setattr(self, name, value)
+
+    @property
+    def answer_room(self) -> int:
+        return self.answer_tokens or ANSWER_ROOM
+
+
+# What may differ when a run continues in the same folder. Anything else would mix two setups.
+_MAY_CHANGE = {"out_dir", "modes", "repeats", "case_ids", "tags", "label"}
+
+
+def config_problem(cfg: EvalConfig) -> Optional[str]:
+    unknown = [m for m in cfg.modes if m not in MODES]
+    if unknown:
+        return f"unknown mode(s) {', '.join(unknown)}; known: {', '.join(MODES)}"
+    if cfg.fair and cfg.max_evidence != cfg.top_k:
+        return "in a fair run the agent may read as many passages as the single search"
+    if "original" in cfg.modes and (cfg.fair or cfg.num_ctx != config.LLM_NUM_CTX):
+        return "the original code has fixed limits and its own process, so it can't join a run that sets them"
+    if "agentic" in cfg.modes:
+        try:
+            HybridSearchArgs(query="x", k=cfg.top_k)
+        except ValidationError:
+            return (f"the agent's search tool can't return {cfg.top_k} passages at once "
+                    "(the limit is HybridSearchArgs.k in agent/tools.py)")
+    return None
+
+
+def _searchable(question: str) -> bool:
+    """The agent's simple route searches with the whole question, and its search tool limits the length."""
+    try:
+        HybridSearchArgs(query=question.strip())
+    except ValidationError:
+        return False
+    return True
 
 
 def select_cases(cfg: EvalConfig, cases: Optional[list[Case]] = None) -> list[Case]:
-    cases = cases if cases is not None else load_cases()
+    cases = cases if cases is not None else question_set(cfg.question_set).cases()
     if cfg.case_ids:
         cases = [c for c in cases if c.id in set(cfg.case_ids)]
     if cfg.tags:
@@ -75,7 +161,25 @@ def _untracked_outside_results(limit: int = 20) -> list[str]:
     return paths[:limit]
 
 
+def _installed_models(timeout: float = 3) -> list[dict]:
+    return httpx.get(f"{config.OLLAMA_BASE_URL}/api/tags", timeout=timeout).json().get("models", [])
+
+
+def _identity(name: str, installed: list[dict]) -> dict:
+    match = next((m for full in (name, f"{name}:latest") for m in installed if m["name"] == full), None)
+    return {"name": match["name"] if match else name, "digest": match.get("digest") if match else None}
+
+
+def model_identity(name: str) -> dict:
+    """The model's full name and digest, or digest None if Ollama can't say."""
+    try:
+        return _identity(name, _installed_models())
+    except httpx.HTTPError:
+        return {"name": name, "digest": None}
+
+
 def environment(cfg: EvalConfig) -> dict:
+    corpus_dir = question_set(cfg.question_set).corpus_dir
     env = {
         "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         # "+uncommitted" means tracked files differ from the commit. Untracked files
@@ -86,13 +190,15 @@ def environment(cfg: EvalConfig) -> dict:
         "python": sys.version.split()[0],
         "platform": f"{platform.system()} {platform.release()} {platform.machine()}",
         "processor": platform.processor(),
-        "corpus_version": corpus_manifest()["version"],
-        "corpus_checksum": hashlib.sha256((CORPUS_DIR / "MANIFEST.json").read_bytes()).hexdigest()[:16],
+        "corpus_version": corpus_manifest(corpus_dir)["version"],
+        "corpus_checksum": hashlib.sha256((corpus_dir / "MANIFEST.json").read_bytes()).hexdigest()[:16],
         "backend": "ollama (direct)",
+        "model": {"name": cfg.generator_model, "digest": None},
     }
     try:
         env["ollama_version"] = httpx.get(f"{config.OLLAMA_BASE_URL}/api/version", timeout=3).json().get("version")
-        tags = httpx.get(f"{config.OLLAMA_BASE_URL}/api/tags", timeout=3).json().get("models", [])
+        tags = _installed_models()
+        env["model"] = _identity(cfg.generator_model, tags)
         env["model_digests"] = {m["name"]: m.get("digest", "")[:12] for m in tags
                                 if m["name"].split(":")[0] == cfg.generator_model.split(":")[0]}
     except httpx.HTTPError:
@@ -103,23 +209,54 @@ def environment(cfg: EvalConfig) -> dict:
 def preflight(cfg: EvalConfig) -> Optional[str]:
     """Problem that would make every live answer fail (server down, model missing), or None."""
     try:
-        tags = httpx.get(f"{config.OLLAMA_BASE_URL}/api/tags", timeout=5).json().get("models", [])
+        tags = _installed_models(timeout=5)
     except httpx.HTTPError:
         return f"Ollama is not reachable at {config.OLLAMA_BASE_URL} (start it with `ollama serve`)"
     names = {m["name"] for m in tags} | {m["name"].split(":")[0] for m in tags if m["name"].endswith(":latest")}
     if cfg.generator_model not in names:
         return f"model '{cfg.generator_model}' is not available in Ollama (run `ollama pull {cfg.generator_model}`)"
+    if cfg.num_ctx != config.LLM_NUM_CTX:
+        # Ollama quietly lowers a window the model wasn't trained for.
+        info = httpx.post(f"{config.OLLAMA_BASE_URL}/api/show", json={"model": cfg.generator_model},
+                          timeout=5).json().get("model_info", {})
+        longest = next((v for key, v in info.items() if key.endswith(".context_length")), None)
+        if longest and cfg.num_ctx > longest:
+            return f"'{cfg.generator_model}' has a context window of {longest:,} tokens, less than --num-ctx {cfg.num_ctx:,}"
     return None
 
 
 def build_index(cfg: EvalConfig, run_dir: Path, embeddings=None) -> str:
     index_dir = run_dir / "index"
-    if not (index_dir / "index.faiss").exists():
-        ingest.ingest_documents(
-            ingest_dir=str(CORPUS_DIR), index_dir=str(index_dir), chunk_size=cfg.chunk_size,
-            chunk_overlap=cfg.chunk_overlap, embed_model=cfg.embed_model, embeddings=embeddings,
+    if not (index_dir / ingest.MANIFEST_FILE).exists():      # written last, so a crash can't leave half an index
+        report = ingest.ingest_documents(
+            ingest_dir=str(question_set(cfg.question_set).corpus_dir), index_dir=str(index_dir),
+            chunk_size=cfg.chunk_size, chunk_overlap=cfg.chunk_overlap, embed_model=cfg.embed_model,
+            embeddings=embeddings,
         )
+        problems = [f"{name} {why}" for name, why in report.skipped] + report.warnings
+        if problems:
+            shutil.rmtree(index_dir)
+            raise ValueError(f"the corpus wasn't indexed in full: {'; '.join(problems)}")
     return str(index_dir)
+
+
+def load_documents(corpus_dir: Path) -> list[Document]:
+    """Every document of a set in file-name order, as pieces that can be cited: PDF pages, or whole
+    text and Word files."""
+    warnings: list[str] = []
+    entries = []
+    for name in ingest.list_ingestible_files(str(corpus_dir)):
+        found = [e for e in ingest.load_doc(str(corpus_dir / name), warnings) if e[0].strip()]
+        if not found:
+            warnings.append(f"{name} has no text")
+        entries += found
+    if len(entries) > MAX_PIECES:
+        warnings.append(f"{len(entries)} pages, but citation IDs only go up to {MAX_PIECES}")
+    if warnings:
+        raise ValueError(f"the documents can't all go into one prompt: {'; '.join(warnings)}")
+    ids = ingest.assign_chunk_ids((source, loc, text) for text, source, loc in entries)
+    return [Document(page_content=text, metadata={"chunk_id": cid, "source": source, "loc": loc})
+            for (text, source, loc), cid in zip(entries, ids, strict=True)]
 
 
 def _evidence_dicts(evidence) -> list[dict]:
@@ -146,7 +283,9 @@ def run_standard(case: Case, retriever, model: ChatModel) -> dict:
 
 
 def run_agentic(case: Case, retriever, model: ChatModel, cfg: EvalConfig) -> dict:
-    res = run_agent(case.question, retriever, model, settings=AgentSettings(max_revisions=cfg.max_revisions))
+    settings = AgentSettings(max_revisions=cfg.max_revisions, simple_k=cfg.top_k, max_evidence=cfg.max_evidence,
+                             time_budget_s=cfg.agent_timeout_s)
+    res = run_agent(case.question, retriever, model, settings=settings)
     rep = res.citations
     return {
         "answer": res.answer, "abstained": bool(rep and rep.abstained),
@@ -163,9 +302,136 @@ def run_agentic(case: Case, retriever, model: ChatModel, cfg: EvalConfig) -> dic
     }
 
 
+def run_everything(case: Case, documents: list[Document], model: MeteredModel, cfg: EvalConfig) -> dict:
+    """Every document in one prompt, or a "does_not_fit" record if they are too long for the window.
+
+    This is the single search with all documents in place of the passages it finds: same rules, same
+    prompt (documents first, then the question) and same citation check. The one difference is that a
+    citation points to a page or a whole file, not to a short passage, so it is easier to get right.
+    """
+    needed = model.estimate(r.build_standard_messages(case.question, build_evidence(documents)))
+    if needed + cfg.answer_room > cfg.num_ctx:
+        return {"status": "does_not_fit", "estimated_tokens": needed, "window": cfg.num_ctx,
+                "answer_room": cfg.answer_room, "llm_calls": 0, "retrieval_calls": 0}
+    rec = run_standard(case, lambda _question: documents, model)
+    # The documents are the same for every answer, so they are saved once, next to the records.
+    return {**rec, "evidence": [], "evidence_file": "documents.jsonl", "retrieval_calls": 0}
+
+
+def run_no_documents(case: Case, model: ChatModel) -> dict:
+    """The bare question: no documents, no rules and no citations."""
+    t = time.perf_counter()
+    try:
+        llm = model.complete([{"role": "user", "content": case.question}])
+    except LLMError as e:
+        return {"error": f"{type(e).__name__}: {e}", "latency_s": round(time.perf_counter() - t, 3),
+                "llm_calls": 1, "retrieval_calls": 0}
+    return {"answer": llm.text.strip(), "evidence": [], "cited_ids": [], "citations": None,
+            "llm_calls": 1, "retrieval_calls": 0, "prompt_tokens": llm.prompt_tokens,
+            "completion_tokens": llm.completion_tokens, "latency_s": round(time.perf_counter() - t, 3),
+            "status": "answered"}
+
+
+def _first_line(cfg: EvalConfig, *parts) -> str:
+    """The line that makes the prompts of one answer unlike any other's. The same run repeats the same lines."""
+    if not cfg.fair:
+        return ""
+    return "Request " + hashlib.sha256("/".join(map(str, (cfg.question_set, *parts))).encode()).hexdigest()[:12]
+
+
+def run_case(mode: str, case: Case, repeat: int, retriever, model: ChatModel, cfg: EvalConfig,
+             documents: list[Document]) -> dict:
+    """One answer, with its search time, its model time and one entry per model call."""
+    line = _first_line(cfg, repeat, case.id, mode)
+    search = TimedRetriever(inner=retriever)
+    metered = MeteredModel(model, cfg.num_ctx, line, cfg.answer_room if cfg.fair else None)
+    if mode == "standard":
+        rec = run_standard(case, search, metered)
+    elif mode == "agentic":
+        rec = run_agentic(case, search, metered, cfg)
+    elif mode == "everything":
+        rec = run_everything(case, documents, metered, cfg)
+    else:
+        rec = run_no_documents(case, metered)
+    calls = metered.calls
+    if cfg.fair and any(c.get("error") == LLMUnavailableError.__name__ for c in calls):
+        raise LLMUnavailableError(f"the model server stopped answering at {case.id} ({mode}). That answer wasn't "
+                                  "saved. Run the same command again to continue.")
+    rec.update({
+        "search_s": round(search.seconds, 3), "model_s": round(metered.seconds, 3), "calls": calls,
+        "prompt_may_be_cut": any(c.get("prompt_may_be_cut") for c in calls),
+        "thinking_found": has_thinking(rec.get("answer") or "") or any(c.get("thinking") for c in calls),
+        "over_app_time_limit": rec.get("latency_s", 0) > config.AGENT_TIME_BUDGET_S,
+    })
+    if mode == "everything" and cfg.fair and rec.get("status") == "answered":
+        # Its own first line made the model read every document from the start, and that is the time
+        # recorded above. Asking something else behind the same line and documents shows how long
+        # the reading takes when the server can reuse it. This isn't part of the answer or its time.
+        again = MeteredModel(model, cfg.num_ctx, line)
+        try:
+            again.complete(r.build_standard_messages(REREAD_QUESTION, build_evidence(documents)))
+        except LLMError:
+            pass                                 # the entry says which error it was
+        rec["reread"] = again.calls[0]
+    return rec
+
+
+def turn_order(modes: list[str], question: int, repeat: int) -> list[str]:
+    """The order of the approaches for one question (0, 1, ...) and repeat.
+
+    The start moves on with every second question and every repeat, and odd questions run the order
+    backwards. With three approaches, questions 0 to 5 use all six orders, and so does every six after
+    them, so each approach is equally often first, second and third, and before and after each other
+    one. Over three repeats, each approach takes every place once on the same question.
+    """
+    shift = (question // 2 + repeat) % len(modes) if modes else 0
+    order = modes[shift:] + modes[:shift]
+    return order if question % 2 == 0 else order[::-1]
+
+
+def schedule(cfg: EvalConfig, cases: list[Case]) -> Iterator[tuple[int, Case, str, int]]:
+    """(repeat, case, mode, position) for every answer, in the order they run."""
+    modes = [m for m in cfg.modes if m != "original"]
+    for repeat in range(1, cfg.repeats + 1):
+        if cfg.fair:
+            # no_documents isn't compared, so it always comes last and doesn't disturb the others.
+            compared = [m for m in modes if m != "no_documents"]
+            last = [m for m in modes if m == "no_documents"]
+            for i, c in enumerate(cases):
+                for position, mode in enumerate(turn_order(compared, i, repeat) + last, start=1):
+                    yield repeat, c, mode, position
+        else:
+            for position, mode in enumerate(modes, start=1):
+                for c in cases:
+                    yield repeat, c, mode, position
+
+
+def check_window(cfg: EvalConfig, cases: list[Case], chunks: list[dict]) -> None:
+    """Stop before the first question if the longest prompt might not fit the window.
+
+    The agent's longest prompt is a second try at checking an answer: the passages, the answer and the
+    failed reply. Those two count double, because estimates run high.
+    """
+    longest = sorted(chunks, key=lambda c: len(c["text"]), reverse=True)[:cfg.top_k]
+    passages = build_evidence(Document(page_content=c["text"], metadata=c) for c in longest)
+    question = max((c.question for c in cases), key=len, default="")
+    replies = 5 if "agentic" in cfg.modes else 1
+    needed = estimate_tokens(r.build_standard_messages(question, passages)) + replies * cfg.answer_room
+    if needed > cfg.num_ctx:
+        raise ValueError(f"the longest prompt and its answer could need about {needed:,} tokens, more than the window of "
+                         f"{cfg.num_ctx:,}. Use a larger --num-ctx, fewer --passages or a lower --answer-tokens")
+
+
 def default_model_factory(cfg: EvalConfig) -> Callable[[int], ChatModel]:
     def make(repeat: int) -> ChatModel:
-        kwargs = {"model": cfg.generator_model}
+        kwargs = {"model": cfg.generator_model, "num_ctx": cfg.num_ctx, "timeout_s": cfg.call_timeout_s,
+                  "options": dict(cfg.sampling or {}), "request": {}}
+        if cfg.answer_tokens is not None:
+            kwargs["options"]["num_predict"] = cfg.answer_tokens
+        if cfg.think is not None:
+            kwargs["request"]["think"] = cfg.think
+        if cfg.fair:                             # an error instead of a prompt cut without a word
+            kwargs["request"].update(truncate=False, shift=False)
         if cfg.temperature is not None:
             kwargs["temperature"] = cfg.temperature
         if cfg.base_seed is not None:
@@ -174,21 +440,65 @@ def default_model_factory(cfg: EvalConfig) -> Callable[[int], ChatModel]:
     return make
 
 
+def _saved_answers(path: Path) -> set[tuple]:
+    """(mode, repeat, case) of every saved answer. Drops a last line that a crash left half written."""
+    if not path.exists():
+        return set()
+    data = path.read_bytes()
+    whole = data[:data.rfind(b"\n") + 1]
+    if whole != data:
+        path.write_bytes(whole)
+    records = [json.loads(line) for line in whole.decode().splitlines()]
+    return {(rec["mode"], rec["repeat"], rec["case_id"]) for rec in records}
+
+
 def run(
     cfg: EvalConfig,
     model_factory: Optional[Callable[[int], ChatModel]] = None,
     embeddings=None,
     cases: Optional[list[Case]] = None,
     progress: Callable[[str], None] = print,
+    locked_file: Optional[str] = None,
+    resume_reason: Optional[str] = None,
 ) -> Path:
+    if (problem := config_problem(cfg)):
+        raise ValueError(problem)
+    locked_model = None
+    if cfg.part == "locked":
+        locked_model = model_identity(cfg.generator_model)
+        cases = lock.check(cfg, locked_file, locked_model, resume_reason)
+    corpus_dir = question_set(cfg.question_set).corpus_dir
+    if cfg.question_set != "small" and (changed := manifest_problems(corpus_dir)):
+        raise ValueError(f"the corpus differs from its manifest: {'; '.join(changed)}")
+    selected = select_cases(cfg, cases)
+    too_long = sum(not _searchable(c.question) for c in selected)
+    if too_long:
+        raise ValueError(f"{too_long} question(s) are too long for the agent's search tool, which takes 300 characters")
+
     run_dir = Path(cfg.out_dir).resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
     started = time.time()
-    selected = select_cases(cfg, cases)
+    previous = json.loads((run_dir / "config.json").read_text()) if (run_dir / "config.json").exists() else {}
+    settings = json.loads(json.dumps(asdict(cfg)))
+    changed = [name for name, value in previous.get("config", {}).items()
+               if name not in _MAY_CHANGE and settings.get(name) != value]
+    if locked_model and previous:
+        changed += [name for name in ("modes", "repeats") if settings[name] != previous["config"][name]]
+    if changed:
+        raise ValueError(f"{run_dir} was started with other settings ({', '.join(changed)}). Use a new folder")
+
     make_model = model_factory or default_model_factory(cfg)
     index_dir = build_index(cfg, run_dir, embeddings)
     retriever = r.get_retriever(index_dir=index_dir, embed_model=cfg.embed_model, top_k=cfg.top_k,
-                                reranking=cfg.reranking, embeddings=embeddings)
+                                reranking=cfg.reranking, embeddings=embeddings, candidate_pool=cfg.candidate_pool,
+                                rerank_model=cfg.rerank_model)
+    if cfg.fair:
+        check_window(cfg, selected, r.load_tfidf(index_dir)[2])
+    documents: list[Document] = []
+    if "everything" in cfg.modes:
+        documents = load_documents(corpus_dir)
+        (run_dir / "documents.jsonl").write_text(
+            "".join(json.dumps(e) + "\n" for e in _evidence_dicts(build_evidence(documents))))
 
     # Fixed-budget retrieval: the shared retriever's top-k for each question,
     # recorded once and used for every mode's retrieval metrics.
@@ -198,34 +508,39 @@ def run(
             f.write(json.dumps({"case_id": c.id, "texts": [d.page_content for d in docs],
                                 "sources": [d.metadata["source"] for d in docs]}) + "\n")
 
-    previous = json.loads((run_dir / "config.json").read_text()) if (run_dir / "config.json").exists() else {}
     meta = {"config": asdict(cfg), "environment": environment(cfg), "cases": [c.id for c in selected],
             "dataset_review_status": sorted({c.review_status for c in selected}),
-            "runtime": previous.get("runtime", [])}
-    (run_dir / "config.json").write_text(json.dumps(meta, indent=2))
+            "app_time_limit_s": config.AGENT_TIME_BUDGET_S, "runtime": previous.get("runtime", [])}
+    if documents:
+        meta["everything"] = {"documents": list(dict.fromkeys(d.metadata["source"] for d in documents)),
+                              "pieces": len(documents), "documents_before_question": True}
 
     records_path = run_dir / "records.jsonl"
-    done = set()
-    if records_path.exists():
-        for line in records_path.read_text().splitlines():
-            rec = json.loads(line)
-            done.add((rec["mode"], rec["repeat"], rec["case_id"]))
+    done = _saved_answers(records_path)
+    todo = [job for job in schedule(cfg, selected) if (job[2], job[0], job[1].id) not in done]
 
+    warm_up = None
+    if cfg.fair and todo:
+        # Loads the model, so that the first answer doesn't pay for it. Not an answer, so not in the records.
+        warm = MeteredModel(make_model(1), cfg.num_ctx)
+        warm.complete([{"role": "user", "content": REREAD_QUESTION}])
+        warm_up = warm.calls[0]
+    if locked_model:
+        entry = lock.record_start(cfg, locked_model, resume_reason)
+        meta["locked"] = {"sha256": entry["locked_sha256"], "starts": entry["starts"]}
+    (run_dir / "config.json").write_text(json.dumps(meta, indent=2))
+
+    model, model_repeat = None, None
     with open(records_path, "a") as out:
-        for repeat in range(1, cfg.repeats + 1):
-            model = make_model(repeat)
-            for mode in cfg.modes:
-                if mode == "original":
-                    continue
-                for c in selected:
-                    if (mode, repeat, c.id) in done:
-                        continue
-                    rec = run_standard(c, retriever, model) if mode == "standard" else run_agentic(c, retriever, model, cfg)
-                    rec.update({"mode": mode, "repeat": repeat, "case_id": c.id, "category": c.category,
-                                "seed": getattr(model, "seed", None)})
-                    out.write(json.dumps(rec) + "\n")
-                    out.flush()
-                    progress(f"[{mode} r{repeat}] {c.id} {rec.get('status', '')} {rec.get('latency_s', '')}s")
+        for repeat, c, mode, position in todo:
+            if repeat != model_repeat:
+                model, model_repeat = make_model(repeat), repeat
+            rec = run_case(mode, c, repeat, retriever, model, cfg, documents)
+            rec.update({"mode": mode, "repeat": repeat, "case_id": c.id, "category": c.category,
+                        "seed": getattr(model, "seed", None), "position": position})
+            out.write(json.dumps(rec) + "\n")
+            out.flush()
+            progress(f"[{mode} r{repeat}] {c.id} {rec.get('status', '')} {rec.get('latency_s', '')}s")
 
     original_error = None
     if "original" in cfg.modes:
@@ -235,13 +550,15 @@ def run(
             original_error = f"original-code subprocess failed with exit status {e.returncode}"
             progress(f"[original] {original_error}; other modes are unaffected")
 
-    meta = json.loads((run_dir / "config.json").read_text())
+    if locked_model:
+        lock.record_finish(cfg, locked_model)
     if original_error:
         meta.setdefault("mode_errors", []).append({"mode": "original", "error": original_error})
-    meta.setdefault("runtime", []).append({
+    meta["runtime"].append({
         "started": datetime.fromtimestamp(started, timezone.utc).isoformat(timespec="seconds"),
         "finished": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "seconds": round(time.time() - started, 1),
+        **({"warm_up": warm_up} if warm_up else {}),
     })
     (run_dir / "config.json").write_text(json.dumps(meta, indent=2))
     return run_dir
@@ -260,7 +577,7 @@ def run_original(cfg: EvalConfig, run_dir: Path, cases: list[Case], progress=pri
         subprocess.run(["tar", "-x", "-C", str(partial)], input=archive.stdout, check=True)
         partial.rename(snapshot)
     cmd = [sys.executable, "-I", str(EVALS / "original_snapshot.py"), "--snapshot", str(snapshot),
-           "--corpus", str(CORPUS_DIR), "--index-dir", str(run_dir / "original_index"),
+           "--corpus", str(question_set(cfg.question_set).corpus_dir), "--index-dir", str(run_dir / "original_index"),
            "--cases", json.dumps([{"id": c.id, "category": c.category, "question": c.question} for c in cases]),
            "--repeats", str(cfg.repeats), "--model", cfg.generator_model, "--top-k", str(cfg.top_k),
            "--out", str(run_dir / "records.jsonl")]

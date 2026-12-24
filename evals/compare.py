@@ -19,10 +19,9 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from evals import metrics as m
-from evals.dataset import load_cases
-from evals.report import _fmt, load_rows
+from evals.report import _fmt, load_rows, run_cases
 
-MODES = ("standard", "agentic")
+MODES = ("standard", "agentic")          # always shown; "everything" joins them when a run has it
 # Scorer steps: each row changes one thing relative to the row above.
 SCORER_STEPS = (
     ("1.0", "1.1", "labels 1.0 (as approved), scoring 1.1 (= official 1.0 scores)"),
@@ -36,14 +35,13 @@ SCORER_STEPS = (
 def _per_case(rows: list[dict], mode: str) -> dict[str, list[bool]]:
     per = defaultdict(list)
     for r in rows:
-        if r["mode"] == mode:
+        if r["mode"] == mode and r.get("status") != "does_not_fit":
             per[r["case_id"]].append(bool(r["keyword_correct"]))
     return per
 
 
-def source_selection_traces(rows: list[dict]) -> list[dict]:
+def source_selection_traces(rows: list[dict], cases: dict) -> list[dict]:
     """Comparison-mode document choices in agentic records, checked against the expected sources."""
-    cases = {c.id: c for c in load_cases()}
     out = []
     for r in rows:
         for sel in r.get("source_selections") or []:
@@ -62,39 +60,47 @@ def _grounding(rows: list[dict]) -> dict:
 
 
 def build(runs: list[tuple[str, Path]], out_dir: Path, labels: str = "1.3",
-          scoring: str = m.SCORING_VERSION) -> dict:
+          scoring: str = m.SCORING_VERSION, locked_file: str | None = None) -> dict:
     names = [n for n, _ in runs]
-    loaded = {n: load_rows(Path(d), labels, scoring=scoring) for n, d in runs}
+    loaded = {n: load_rows(Path(d), labels, scoring=scoring, locked_file=locked_file) for n, d in runs}
+    configs = [loaded[n][0]["config"] for n in names]
+    sets = {(c.get("question_set", "small"), c.get("part", "dev")) for c in configs}
+    if len(sets) > 1:
+        raise ValueError(f"these runs used different questions: {', '.join(' '.join(s) for s in sorted(sets))}")
+    modes = MODES + (("everything",) if any(r["mode"] == "everything" for n in names for r in loaded[n][1]) else ())
     tagged = []
     for i, (n, _) in enumerate(runs):
         for r in loaded[n][1]:
-            if r["mode"] in MODES or (i == 0 and r["mode"] == "original"):
+            if r["mode"] in modes or (i == 0 and r["mode"] == "original"):
                 tagged.append({**r, "mode": f"{r['mode']}@{n}"})
-    cols = [f"{mo}@{n}" for mo in MODES for n in names]
+    cols = [f"{mo}@{n}" for mo in modes for n in names]
     orig = f"original@{names[0]}"
     all_cols = [orig] + cols
-    summary = {c: m.aggregate([r for r in tagged if r["mode"] == c]) for c in all_cols}
+    unfit = Counter(r["mode"] for r in tagged if r.get("status") == "does_not_fit")
+    tagged = [r for r in tagged if r.get("status") != "does_not_fit"]
+    summary = {c: m.aggregate([r for r in tagged if r["mode"] == c]) | ({"does_not_fit": unfit[c]} if unfit else {})
+               for c in all_cols}
     categories = sorted({r["category"] for r in tagged})
     by_cat = {cat: {c: m.aggregate([r for r in tagged if r["mode"] == c and r["category"] == cat])["keyword_correct"]
                     for c in all_cols} for cat in categories}
     steps = {mo: {f"{b}_vs_{a}": m.paired_comparison(tagged, f"{mo}@{b}", f"{mo}@{a}")
-                  for a, b in zip(names, names[1:], strict=False)} for mo in MODES}
+                  for a, b in zip(names, names[1:], strict=False)} for mo in modes}
     agentic_vs_standard = {n: m.paired_comparison(tagged, f"agentic@{n}", f"standard@{n}") for n in names}
-    case_detail = {mo: {} for mo in MODES}
-    for mo in MODES:
+    case_detail = {mo: {} for mo in modes}
+    for mo in modes:
         per = {n: _per_case(tagged, f"{mo}@{n}") for n in names}
         for cid in sorted(per[names[0]]):
             case_detail[mo][cid] = {n: f"{sum(per[n][cid])}/{len(per[n][cid])}" for n in names}
     agent_rows = {n: [r for r in loaded[n][1] if r["mode"] == "agentic"] for n in names}
-    traces = source_selection_traces(agent_rows[names[-1]])
+    traces = source_selection_traces(agent_rows[names[-1]], run_cases(loaded[names[-1]][0], locked_file=locked_file))
 
     scorer_effect = {}
-    for lab, sc, label in SCORER_STEPS:
+    for lab, sc, label in SCORER_STEPS if sets == {("small", "dev")} else ():     # the steps are about its labels
         scorer_effect[label] = {}
         for i, (n, d) in enumerate(runs):
             _, rs = load_rows(Path(d), lab, scoring=sc)
-            for mo in (("original",) if i == 0 else ()) + MODES:
-                sub = [r for r in rs if r["mode"] == mo]
+            for mo in (("original",) if i == 0 else ()) + modes:
+                sub = [r for r in rs if r["mode"] == mo and r.get("status") != "does_not_fit"]
                 if sub:
                     scorer_effect[label][f"{mo}@{n}"] = m.aggregate(sub)["keyword_correct"]
 
@@ -132,6 +138,8 @@ def _markdown(out: dict, names: list[str], cols: list[str], categories: list[str
             ("pool_size", "Passages gathered"), ("llm_calls", "Model calls"), ("retrieval_calls", "Retrieval calls"),
             ("prompt_tokens", "Prompt tokens"), ("completion_tokens", "Completion tokens"),
             ("latency_p50_s", "Latency p50 (s)"), ("latency_p95_s", "Latency p95 (s)"), ("errors", "Errors")]
+    if "does_not_fit" in out["summary"][cols[0]]:
+        rows.append(("does_not_fit", "Doesn't fit the window (not scored)"))
     for key, label in rows:
         md.append(f"| {label} | " + " | ".join(_fmt(out["summary"][c].get(key)) for c in cols) + " |")
     md += ["", "## Correctness by category", "", "| Category | " + " | ".join(cols) + " |", "|---|" + "---|" * len(cols)]
@@ -145,11 +153,12 @@ def _markdown(out: dict, names: list[str], cols: list[str], categories: list[str
                       f"({', '.join(comp['losses']) or '—'}) · both right {len(comp['ties_both_right'])} · "
                       f"both wrong {len(comp['ties_both_wrong'])}")
     md += ["", "Correct repeats per case (version comparison, multi-document, conflicting, two-step):", "",
-           "| Case | " + " | ".join(f"{mo} {n}" for mo in MODES for n in names) + " |",
-           "|---|" + "---|" * (len(MODES) * len(names))]
+           "| Case | " + " | ".join(f"{mo} {n}" for mo in out["case_detail"] for n in names) + " |",
+           "|---|" + "---|" * (len(out["case_detail"]) * len(names))]
     for cid in out["case_detail"]["agentic"]:
         if cid[0] in "VMCT":
-            md.append(f"| {cid} | " + " | ".join(out["case_detail"][mo][cid][n] for mo in MODES for n in names) + " |")
+            md.append(f"| {cid} | " + " | ".join(detail.get(cid, {}).get(n, "—") for detail in out["case_detail"].values()
+                                                 for n in names) + " |")
     md += ["", "## Agentic vs Standard (majority over repeats)", ""]
     for n, comp in out["agentic_vs_standard"].items():
         md.append(f"- {n}: agentic wins {len(comp['wins'])} ({', '.join(comp['wins']) or '—'}) · losses "
@@ -173,6 +182,8 @@ def _markdown(out: dict, names: list[str], cols: list[str], categories: list[str
     for t in traces:
         md.append(f"| {t['case_id']} | {t['repeat']} | {t['method']} | {', '.join(t['selected'])} | "
                   f"{', '.join(t['missing_expected']) or 'none'} | {'yes' if t['keyword_correct'] else 'no'} |")
+    if not out["scorer_effect"]:
+        return "\n".join([*md, ""])
     md += ["", "## Scorer changes alone (fixed answers; one change per row)", "",
            "Each column is one fixed set of saved answers; only the scoring changes down the rows.", ""]
     keys = list(next(iter(out["scorer_effect"].values())).keys())

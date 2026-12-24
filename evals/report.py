@@ -13,10 +13,19 @@ from pathlib import Path
 
 from citations import _NON_EVIDENCE_RE, is_abstention
 from evals import metrics as m
-from evals.dataset import load_cases
+from evals.dataset import Case, question_set
 from evals.verifier_eval import summarize_unique
 
-MODES = ["original", "standard", "agentic"]
+MODES = ["original", "standard", "agentic", "everything", "no_documents"]
+# no_documents is never compared: it only shows what the model knew already.
+COMPARISONS = [("agentic", "standard"), ("standard", "original"), ("agentic", "everything"),
+               ("everything", "standard")]
+# Reported only for runs that recorded them (every run since December 2026).
+MEASURES = [("does_not_fit", "Doesn't fit the window (not scored)"), ("prompt_may_be_cut", "Prompt may have been cut"),
+            ("hit_answer_limit", "Reply stopped at the answer limit"), ("thinking_found", "Thinking found"),
+            ("over_app_time_limit", "Took longer than the app allows"), ("search_p50_s", "Searching p50 (s)"),
+            ("model_p50_s", "Model p50 (s)"), ("first_read_p50_s", "First read of the documents p50 (s)"),
+            ("reread_p50_s", "Reading them again p50 (s)")]
 
 
 def _fixed_retrieval(run_dir: Path) -> dict:
@@ -27,15 +36,26 @@ def _fixed_retrieval(run_dir: Path) -> dict:
     return fixed
 
 
+def run_cases(meta: dict, labels: str = "1.0", include_proposed: bool = False,
+              locked_file: str | Path | None = None) -> dict[str, Case]:
+    """The cases a run was made from, by ID. A locked run needs the path of its question file."""
+    cfg = meta["config"]
+    cases = question_set(cfg.get("question_set", "small")).cases(
+        cfg.get("part", "dev"), labels=labels, include_proposed=include_proposed, locked_file=locked_file)
+    return {c.id: c for c in cases}
+
+
 def load_rows(run_dir: Path, labels: str = "1.0", include_proposed: bool = False,
-              original_from: Path | None = None, scoring: str = m.SCORING_VERSION) -> tuple[dict, list[dict]]:
+              original_from: Path | None = None, scoring: str = m.SCORING_VERSION,
+              locked_file: str | Path | None = None) -> tuple[dict, list[dict]]:
     """Score a run's records. Reads only; nothing in run_dir is modified.
 
     original_from: take the original-mode records from another run (e.g. the
     pre-fix baseline, when the original code and its conditions are unchanged).
+    A "does_not_fit" record is neither right nor wrong, so all its scores are None.
     """
     meta = json.loads((run_dir / "config.json").read_text())
-    cases = {c.id: c for c in load_cases(labels=labels, include_proposed=include_proposed)}
+    cases = run_cases(meta, labels, include_proposed, locked_file)
     k = meta["config"]["top_k"]
     sources = [(run_dir, lambda rec: original_from is None or rec["mode"] != "original")]
     if original_from is not None:
@@ -43,6 +63,7 @@ def load_rows(run_dir: Path, labels: str = "1.0", include_proposed: bool = False
     rows = []
     for src_dir, keep in sources:
         fixed = _fixed_retrieval(src_dir)
+        shared: dict[str, list] = {}             # evidence files, read once
         for line in (src_dir / "records.jsonl").read_text().splitlines():
             rec = json.loads(line)
             if not keep(rec):
@@ -51,7 +72,15 @@ def load_rows(run_dir: Path, labels: str = "1.0", include_proposed: bool = False
             if rec["mode"] == "original":
                 rec["abstained"] = is_abstention(rec.get("answer") or "")
                 rec["free_form_references"] = len(_NON_EVIDENCE_RE.findall(rec.get("answer") or ""))
+            if (name := rec.get("evidence_file")):
+                if name not in shared:
+                    shared[name] = [json.loads(e) for e in (src_dir / name).read_text().splitlines()]
+                rec["evidence"] = shared[name]
             scores = m.score_record(case, rec, fixed.get(case.id, []), k, scoring=scoring)
+            if rec.get("status") == "does_not_fit":
+                scores = dict.fromkeys(scores)
+            elif rec["mode"] in ("everything", "no_documents"):      # they retrieve nothing
+                scores.update({key: None for key in scores if key.startswith("mode_") or key == "pool_recall"})
             rows.append({**rec, **scores, "answerable": case.answerable, "required": case.required})
     meta = {**meta, "scoring": {"labels": labels, "include_proposed_revisions": include_proposed,
                                 "scoring_version": scoring,
@@ -67,26 +96,52 @@ def _fmt(v) -> str:
     return str(v)
 
 
+def _measures(rows: list[dict], unfit: int) -> dict:
+    """What the runner measured about these answers; empty for runs saved before it did."""
+    if not unfit and not any("calls" in r for r in rows):
+        return {}
+
+    def median(values) -> float | None:
+        return m.percentile([v for v in values if v is not None], 50)
+
+    reread = [r for r in rows if r.get("reread")]
+    return {
+        "does_not_fit": unfit,
+        "prompt_may_be_cut": sum(bool(r.get("prompt_may_be_cut")) for r in rows),
+        "hit_answer_limit": sum(any(c.get("stop_reason") == "length" for c in r.get("calls", [])) for r in rows),
+        "thinking_found": sum(bool(r.get("thinking_found")) for r in rows),
+        "over_app_time_limit": sum(bool(r.get("over_app_time_limit")) for r in rows),
+        "search_p50_s": median(r.get("search_s") for r in rows),
+        "model_p50_s": median(r.get("model_s") for r in rows),
+        "first_read_p50_s": median(r["calls"][0].get("prompt_s") for r in reread),
+        "reread_p50_s": median(r["reread"].get("prompt_s") for r in reread),
+    }
+
+
 def build(run_dir: Path, out_dir: Path | None = None, labels: str = "1.0", include_proposed: bool = False,
-          original_from: Path | None = None, scoring: str = m.SCORING_VERSION) -> dict:
+          original_from: Path | None = None, scoring: str = m.SCORING_VERSION,
+          locked_file: str | Path | None = None) -> dict:
     """Score run_dir and write the report to out_dir (default: run_dir itself)."""
-    meta, rows = load_rows(run_dir, labels, include_proposed, original_from, scoring)
+    meta, rows = load_rows(run_dir, labels, include_proposed, original_from, scoring, locked_file)
     out_dir = Path(out_dir) if out_dir else run_dir
     out_dir.mkdir(parents=True, exist_ok=True)
     modes = [mo for mo in MODES if any(r["mode"] == mo for r in rows)]
-    by_mode = {mo: [r for r in rows if r["mode"] == mo] for mo in modes}
-    summary = {mo: {**m.aggregate(rs), "repeat_spread": m.repeat_spread(rs)} for mo, rs in by_mode.items()}
+    unfit = [r for r in rows if r.get("status") == "does_not_fit"]
+    by_mode = {mo: [r for r in rows if r["mode"] == mo and r.get("status") != "does_not_fit"] for mo in modes}
+    summary = {mo: {**m.aggregate(rs), "repeat_spread": m.repeat_spread(rs),
+                    **_measures(rs, sum(r["mode"] == mo for r in unfit))} for mo, rs in by_mode.items()}
     categories = sorted({r["category"] for r in rows})
     by_cat = {c: {mo: m.aggregate([r for r in by_mode[mo] if r["category"] == c])["keyword_correct"] for mo in modes}
               for c in categories}
     comparisons = {}
-    if "standard" in modes and "agentic" in modes:
-        comparisons["agentic_vs_standard"] = m.paired_comparison(rows, "agentic", "standard")
-        complex_cases = {r["case_id"] for r in by_mode["agentic"] if r.get("route") == "complex"}
-        comparisons["agentic_vs_standard (complex-routed cases only)"] = m.paired_comparison(
-            [r for r in rows if r["case_id"] in complex_cases], "agentic", "standard")
-    if "original" in modes and "standard" in modes:
-        comparisons["standard_vs_original"] = m.paired_comparison(rows, "standard", "original")
+    for a, b in COMPARISONS:
+        if not by_mode.get(a) or not by_mode.get(b):
+            continue
+        comparisons[f"{a}_vs_{b}"] = m.paired_comparison(rows, a, b)
+        if (a, b) == ("agentic", "standard"):
+            complex_cases = {r["case_id"] for r in by_mode["agentic"] if r.get("route") == "complex"}
+            comparisons["agentic_vs_standard (complex-routed cases only)"] = m.paired_comparison(
+                [r for r in rows if r["case_id"] in complex_cases], "agentic", "standard")
     agent = by_mode.get("agentic", [])
     agent_info = {
         "routes": dict(Counter(r.get("route") for r in agent)),
@@ -101,6 +156,9 @@ def build(run_dir: Path, out_dir: Path | None = None, labels: str = "1.0", inclu
             if r["required"]:
                 required[mo][r["case_id"]].append(bool(r["keyword_correct"]) and not r["forbidden_hits"])
 
+    if unfit:
+        meta["does_not_fit"] = {"answers": len(unfit), "estimated_tokens": max(r["estimated_tokens"] for r in unfit),
+                                "window": unfit[0]["window"], "answer_room": unfit[0]["answer_room"]}
     out = {"meta": meta, "summary": summary, "by_category": by_cat, "comparisons": comparisons,
            "agent": agent_info, "required_regressions": required}
     _write(out_dir, out, rows, modes, categories, supplementary_from=run_dir)
@@ -115,16 +173,20 @@ def _write(run_dir: Path, out: dict, rows: list[dict], modes: list[str], categor
             "numeric_mismatches",
             "route", "planner_fallback", "status", "revision_count", "llm_calls", "retrieval_calls", "prompt_tokens",
             "completion_tokens", "latency_s", "seed", "error"]
+    measured = ["position", "search_s", "model_s", "calls", "reread", "prompt_may_be_cut", "thinking_found",
+                "over_app_time_limit", "estimated_tokens", "window", "answer_room"]
+    measures = [(k, label) for k, label in MEASURES
+                if any(out["summary"][mo].get(k) is not None for mo in modes)]
     with open(run_dir / "scored_rows.jsonl", "w") as f:
         for r in rows:
-            f.write(json.dumps({k: r.get(k) for k in keep} | {"answer": r.get("answer"),
+            f.write(json.dumps({k: r.get(k) for k in keep} | {k: r[k] for k in measured if k in r} | {"answer": r.get("answer"),
                                 "verification": r.get("verification")}) + "\n")
     with open(run_dir / "summary.csv", "w", newline="") as f:
         cols = ["mode", "n", "keyword_correct", "correct_abstention", "false_abstention", "forbidden_hit_rate",
                 "citation_ids_valid", "citation_coverage", "cited_precision", "fact_evidence_cited",
                 "shared_recall_at_k", "mode_hit_at_k", "mode_recall_at_k", "pool_recall", "pool_size", "llm_calls",
                 "retrieval_calls", "prompt_tokens",
-                "completion_tokens", "revision_count", "latency_p50_s", "latency_p95_s", "errors"]
+                "completion_tokens", "revision_count", "latency_p50_s", "latency_p95_s", "errors"] + [k for k, _ in measures]
         w = csv.writer(f)
         w.writerow(cols)
         for mo in modes:
@@ -142,7 +204,8 @@ def _write(run_dir: Path, out: dict, rows: list[dict], modes: list[str], categor
            f"Generator `{cfg['generator_model']}` via {env['backend']} (Ollama {env.get('ollama_version')}) · "
            f"embeddings `{cfg['embed_model']}` · reranking {cfg['reranking']} · top-k {cfg['top_k']} · "
            f"{cfg['repeats']} repeat(s), base seed {cfg['base_seed']} · temperature "
-           f"{cfg['temperature'] if cfg['temperature'] is not None else 'application defaults'}", "",
+           f"{cfg['temperature'] if cfg['temperature'] is not None else 'application defaults'}",
+           *_conditions(cfg), "",
            f"Scoring: labels v{meta['scoring']['labels']}"
            + (" including **proposed** (unapproved) revisions" if meta["scoring"]["include_proposed_revisions"] else "")
            + f" · scoring implementation v{meta['scoring']['scoring_version']}"
@@ -161,7 +224,7 @@ def _write(run_dir: Path, out: dict, rows: list[dict], modes: list[str], categor
               ("pool_recall", "Evidence recall, final pool"), ("pool_size", "Passages gathered"),
               ("llm_calls", "Model calls"), ("retrieval_calls", "Retrieval calls"), ("prompt_tokens", "Prompt tokens"),
               ("completion_tokens", "Completion tokens"), ("revision_count", "Revisions"),
-              ("latency_p50_s", "Latency p50 (s)"), ("latency_p95_s", "Latency p95 (s)"), ("errors", "Errors")]
+              ("latency_p50_s", "Latency p50 (s)"), ("latency_p95_s", "Latency p95 (s)"), ("errors", "Errors"), *measures]
     for key, label in labels:
         md.append(f"| {label} | " + " | ".join(_fmt(out["summary"][mo].get(key)) for mo in modes) + " |")
     md += ["", "Repeat spread of keyword-proxy correctness: " + "; ".join(
@@ -170,6 +233,14 @@ def _write(run_dir: Path, out: dict, rows: list[dict], modes: list[str], categor
         "|---|" + "---|" * len(modes)]
     for c in categories:
         md.append(f"| {c} | " + " | ".join(_fmt(out["by_category"][c][mo]) for mo in modes) + " |")
+    if "does_not_fit" in meta:
+        d = meta["does_not_fit"]
+        md += ["", f"**Doesn't fit:** {d['answers']} time(s), all the documents and the question were too long for one prompt: "
+               f"about {d['estimated_tokens']:,} tokens, against a window of {d['window']:,} with {d['answer_room']:,} "
+               "kept for the answer. Nothing was sent, and these count as neither right nor wrong."]
+    if "no_documents" in modes:
+        md += ["", "`no_documents` is the bare question without any documents. It shows what the model already knew, "
+               "so it isn't part of any comparison."]
     for name, comp in out["comparisons"].items():
         md += ["", f"## {name}", "",
                f"Wins {len(comp['wins'])} · losses {len(comp['losses'])} · both right {len(comp['ties_both_right'])} · "
@@ -198,11 +269,24 @@ def _write(run_dir: Path, out: dict, rows: list[dict], modes: list[str], categor
     md += _supplementary_sections(supplementary_from or run_dir)
     md += ["", "## Limitations", "",
            "- Keyword matching is a proxy; paraphrases can be missed and lucky matches counted.",
-           "- Small sample (about 40 cases); differences of a few cases are within run-to-run variation.",
+           f"- Small sample ({'about 40' if cfg.get('question_set', 'small') == 'small' else len(meta['cases'])} cases); "
+           "differences of a few cases are within run-to-run variation.",
+           *(["- `everything` cites a page or a whole file, and the others cite short passages, so its citation "
+              "figures aren't comparable."] if "everything" in modes else []),
            "- The original-code baseline uses its own ingestion (no column-aware PDF extraction) and free-form "
            "citations, so citation metrics do not apply to it.",
            ""]
     (run_dir / "report.md").write_text("\n".join(md))
+
+
+def _conditions(cfg: dict) -> list[str]:
+    """The set and the limits of a run, for runs that recorded them."""
+    if "question_set" not in cfg:
+        return []
+    return [f"Question set `{cfg['question_set']}` ({cfg['part']} part) · {'fair' if cfg['fair'] else 'standard'} conditions · "
+            f"window {cfg['num_ctx']:,} · answer limit {cfg['answer_tokens'] or 'none'} · agent reads up to "
+            f"{cfg['max_evidence']} passages · timeouts {cfg['call_timeout_s']:g} s per call, "
+            f"{cfg['agent_timeout_s']:g} s per agent run"]
 
 
 def _supplementary_sections(run_dir: Path) -> list[str]:
