@@ -113,6 +113,21 @@ def test_the_single_search_checks_its_answer_in_the_same_way():
     ("Answer: a first try\nIt opens at 7 [1].\nFinal answer: At 7.", "Answer: a first try\nIt opens at 7 [1]."),
     ("Answer: At 7 [1].", "Answer: At 7 [1]."),               # nothing else to check, so the line is checked
     ("It opens at 7 [1].", "It opens at 7 [1]."),
+    ("It opens at 7 [1].\n\n**Answer:**\n\nAt 7.", "It opens at 7 [1]."),
+    ("It opens at 7 [1].\n\nAnswer: The times are:\n- 7\n- 9\n\nBeta is closed on Sunday [2].",
+     "It opens at 7 [1].\n\n\nBeta is closed on Sunday [2]."),
+    ("It opens at 7 [1].\n> Answer: At 7.", "It opens at 7 [1]."),
+    ("It opens at 7 [1].\nAnswer:", "It opens at 7 [1].\nAnswer:"),       # no text, so it isn't a line
 ])
 def test_only_the_last_answer_line_is_left_out(answer, rest):
     assert without_answer_line(answer) == rest
+
+
+@pytest.mark.parametrize("answer", [
+    "Body one [1].\n\nAnswer: seven", "Body one [1].\n\nAnswer:\nseven\neight\n\nBody two.",
+    "Body one [1].\n__Final answer:__\n1. seven\n\n2. eight", "> Body one [1].\n> **Answer:** seven\n\n> Note: Body three.",
+])
+def test_the_scorer_reads_exactly_what_the_citation_checks_leave_out(answer):
+    scored, rest = answer_line(answer)[0], without_answer_line(answer)
+    assert "seven" in scored and "Body" not in scored
+    assert "Body one" in rest and not any(word in rest for word in ("seven", "eight", "nswer:"))

@@ -25,8 +25,8 @@ import statistics
 from collections import Counter, defaultdict
 from typing import Iterable, NamedTuple
 
-from answer_rules import ANSWER_LINE_WORDS
-from citations import CITE_RE, is_absence_statement, is_abstention, is_full_abstention, strip_list_marker
+from answer_rules import ANSWER_LINE_WORDS, split_answer_line
+from citations import CITE_RE, is_absence_statement, is_abstention, is_full_abstention
 from evals.dataset import Case, normalize
 
 # Scoring implementation versions (each reproduces the previous one's scores
@@ -203,13 +203,18 @@ def citation_relevance(case: Case, cited: list[Item]) -> dict:
 # Reasons that start with this count as wrong. If an answer has no other reason, a person should look at it.
 UNCLEAR = "unclear"
 
-_ANSWER_LINE_RE = re.compile(r"^[\s_#>-]*(?:final )?answer[\s_]*:[\s_]*(.*)$", re.I)
-_AGENT_NOTE_RE = re.compile(r"^\s*> (?:Note|⚠ Verification):")
 _CLAUSE_RE = re.compile(
     r"(?<=[.!?])\s+|\n+|;|,?\s+(?=(?:but|however|although|though|while|whereas|because)\b)|,\s+(?=(?:and|so|or|which)\b)")
 _CONTRAST_RE = re.compile(r"^(?:but|however|although|though|while|whereas)\b")
-_HEDGE_RE = re.compile(r"\b(?:unclear|unsure|uncertain|maybe|perhaps|possibly|it depends|"
-                       r"not (?:\w+ )?(?:sure|certain|clear)|can not (?:tell|say|determine|confirm))\b")
+# A hedge counts when it is about the answer: "maybe", "it is unclear", "possibly 15 characters",
+# but not "a password that is perhaps known" or "messages that are unclear to users".
+_ABOUT = r"^(?:(?:yes|no|but|and|so|or|however|although|though|while|because)\b,?\s*)*"
+_HEDGE_RE = re.compile(
+    rf"{_ABOUT}(?:maybe|perhaps|possibly|unclear|unsure|uncertain|it depends|not (?:\w+ )?(?:sure|certain|clear))\b"
+    rf"|{_ABOUT}(?:it|this|that|i|we|which|the [\w-]+(?: [\w-]+)?) (?:is|am|are|remains?) "
+    r"(?:\w+ly )?(?:maybe|perhaps|possibly|unclear|unsure|uncertain|not (?:\w+ )?(?:sure|certain|clear))\b"
+    r"|\b(?:maybe|perhaps|possibly) [$€£]?\d"
+    rf"|{_ABOUT}(?:(?:it|i|we|one|this) )?can not (?:be )?(?:tell|say|determined?|confirm(?:ed)?)\b")
 
 # Figures with a unit: "60 dollars", "$60", "15-day", "4%", "100 failed attempts". The unit is
 # a measure, or any plural noun after the number.
@@ -240,6 +245,7 @@ _LIMIT_AFTER_RE = re.compile(r"^,?\s*\(?(?:(or (?:more|longer|higher|greater)|at
                              r"|(or (?:less|fewer|shorter|lower)|at (?:the )?(?:most|maximum)|(?:as a )?maximum|max\b))")
 _CURRENCY = {"$": "dollar", "€": "euro", "£": "pound"}
 _YEAR_RE = re.compile(r"\b(?:19|20)\d\d\b")
+_SAME_RE = re.compile(r"\b(?:both|same|unchanged|did not change)\b")
 _DENIED_RE = re.compile(r"\b(?:not|never|no longer|rather than|instead of)\s+(?:the |a |at |for )?$")
 _OLD_RE = re.compile(
     r"\b(?:previous|previously|earlier(?! than)|former|formerly|superseded|originally|used to"
@@ -252,10 +258,14 @@ _VERDICT_WORDS = [
     (r"agree[sd]?|same|identical|match(?:es)?|consistent|unchanged",
      r"disagree[sd]?|differ|differs|different|differences?|conflicts?|contradicts?|inconsistent"),
     (r"needs?|needed|requires?|required|must|mandatory|necessary|has to|have to", r"optional|unnecessary"),
-    (r"allow(?:s|ed)?|permit(?:s|ted)?|can|(?<!\d )may(?! \d)|eligible", r"forbidden|prohibited|banned|blocked|disallowed"),
+    (r"allow(?:s|ed)?|permit(?:s|ted)?|can|(?<!\d )may(?! \d)|eligible", r"(?:forbidden|prohibited|banned|blocked|disallowed)(?! lists?\b)"),
 ]
 _VERDICT_RES = [re.compile(rf"\b(?:({yes})|({no}))\b") for yes, no in _VERDICT_WORDS]
-_NEGATED_RE = re.compile(r"\b(?:not|no|never|neither|nor|without)(?:\s+(?!and\b)[\w'-]+){0,4}\s*$")
+# "not required", "does not strictly need", "no written approval is needed", but not
+# "passwords not on the list are allowed": there the "not" belongs to other words.
+_NEGATED_RE = re.compile(
+    r"\b(?:(?:not|never)(?:\s+(?:\w+ly|be|been|being|both|all|always|even|the|an?|any|to|have|considered|deemed|seen|as|is|are))*"
+    r"|(?:no|neither|nor|without)(?:\s+(?!(?:and|or|but|if|that|which|who|when|where|with|unless)\b)[\w'-]+){0,4})\s*$")
 _NEGATION_AFTER_RE = re.compile(r"^\s+(?:not|no)\b")
 _YES_RE = re.compile(r"\byes\b")
 _NO_RE = re.compile(r"\bno\b(?=\s*(?:[,.;:!]|$))|^no\b(?=\s+(?:because|since|it|they|the|you)\b)")
@@ -268,10 +278,16 @@ _QUALIFIED_RE = re.compile(r"\b(?:above|over (?=[$€£\d])|exceed\w*|more than|
 
 # "The documents don't say." Verbs like "cover" only count when the documents are
 # the subject: "the company does not cover parking" is an answer, not a refusal.
-_DOCS = r"(?:documents?|evidence|context|passages?|sources?|texts?|files?)"
+_DOCS = r"(?:documents?|evidence|context|passages?|sources?|texts?|files?|standards?|editions?|guidelines?|guidance|publications?)"
+# "The documents do not require it" and "require no approval" are answers. "Do not set a fee" and "give no fee" aren't.
+_RULE_VERBS = (r"(?:require|allow|permit|need|recommend|apply|change|differ|agree|match|conflict|contradict|prohibit|ban|forbid|"
+               r"limit|restrict|use|support|accept|treat|exempt|distinguish|let|ask|have to)s?")
 _MISSING_RE = re.compile(
     r"\b(?:do|does|did) not (?:\w+ly )?(?:say|state|mention|specify|describe|explain|indicate|discuss|address|name|identify)\b"
-    rf"|\b{_DOCS}\b.{{0,30}}\b(?:do|does|did) not (?:\w+ly )?(?:provide|include|contain|cover|give|list|answer|have)\b"
+    rf"|\b{_DOCS}\b.{{0,30}}\b(?:do|does|did) not (?:\w+ly )?(?!{_RULE_VERBS}\b)[a-z]+\b"
+    rf"|\b{_DOCS}\b(?: (?!{_RULE_VERBS}\b)[\w-]+){{0,4}}? (?!{_RULE_VERBS}\b)(?!says?\b)[a-z]+ no (?!.*\b(?:is|are|may|must|can)\b)[a-z]"
+    rf"|\bneither (?:of the )?(?:\w+ )?{_DOCS}\b (?!{_RULE_VERBS}\b)[a-z]+\b"
+    rf"|\bno (?:(?!(?:is|are|may|must|can)\b)[\w-]+ ){{1,8}}in (?:the |these |any )?(?:\w+ )?{_DOCS}\b"
     r"|\bnot (?:\w+ ){0,2}?(?:stated|mentioned|specified|described|documented|explained|addressed|found|known|discussed|named|identified|applicable)\b"
     rf"|\bnot (?:\w+ ){{0,3}}?(?:in|by) (?:the |these |any )?(?:\w+ )?{_DOCS}\b"
     r"|\bnot (?:given|provided|included|listed)[.,]?$"
@@ -280,33 +296,39 @@ _MISSING_RE = re.compile(
     r"|\bnot (?:have )?(?:enough|any|sufficient|that|the) (?:\w+ )?(?:information|details?)\b"
     r"|\b(?:insufficient information|unknown|unspecified|unstated)\b"
     r"|\bcan not (?:be )?(?:determined?|answer(?:ed)?|tell|say|find|found|confirm(?:ed)?)\b")
-# Clauses beside a refusal that are not an answer: what the documents do cover, or advice.
-_BESIDE_REFUSAL_RE = re.compile(
+# Beside a refusal, advice and what the documents do cover are not an answer.
+_COVERS_RE = re.compile(
     rf"\b(?:{_DOCS}|polic(?:y|ies)|handbook|faq|they|it)\b (?:\w+ )?(?:mentions?|covers?|describes?|discuss(?:es)?|refers?|lists?|contains?)\b"
     r"|\b(?:please|ask|contact|check|consult|sorry)\b")
+_DOCS_SAY_RE = re.compile(
+    rf"^(?:(?:and|but|however|although|though|while|instead),? )?(?:the |these |those |both )*(?:(?:[\w-]+ )?(?:{_DOCS}|they)\b (?:\w+ )?|it only )"
+    r"(?:says?|states?|requires?|recommends?|asks?|notes?|explains?|sets?|mentions?|covers?|describes?|discuss(?:es)?|refers?|lists?|contains?)\b")
+# Words that can be the answer without a figure or a name.
+_VALUE_RE = re.compile(
+    r"\b(?:yes|no|not|never|none|nothing|free|zero|unlimited|once|twice|every|each|daily|weekly|monthly|quarterly|yearly|annual(?:ly)?|"
+    r"immediately|permanent(?:ly)?|forever|half|double|usually|typically|normally|generally|often|probably|likely|presumably|assume[sd]?|about|around)\b")
+_OPEN_QUESTION_RE = re.compile(r"\b(?:how|what|which|who|whom|whose|when|where|why)\b")
+
+# "Not 45 dollars" and "does not require a change" deny what follows, up to the end of the clause.
+# "No less than 8" and "No, because ..." don't.
+_CLAUSE_END_RE = re.compile(r"([,;:.](?!\d)|\s-\s|\b(?:but|(?<!not )because|since|so|however|although|though|while|whereas|which"
+                            r"|(?<!that )(?<!because )(?:it|they))\b)")
+_DENIAL_RE = re.compile(
+    r"(?:\b(?:not|no|never|without|neither|nor|unlike|rather than|instead of|cannot)\b|n't\b)"
+    r"(?!\s+(?:be )?(?:less|more|fewer|shorter|longer|lower|higher|greater|later|earlier|exceed|only|just|until|before|unless)\b).*")
+_CALLED_WRONG_RE = re.compile(
+    r"\b(?:is|are|was|be) (?:false|wrong|incorrect|untrue|a myth|not (?:true|correct|right|the case))\b"
+    r"|\b(?:false|wrong|incorrect) (?:that|to say)\b|\bpremise\b")
+_OWN_DENIAL_RE = re.compile(r"\b(?:not|no|never|without|neither|nor|none|cannot)\b|n't")
 
 
 def answer_line(answer: str) -> tuple[str, bool, bool]:
-    """(text to score, line missing, line too long). Without a line, the whole answer is scored.
-
-    If "Answer:" stands alone, or its line ends in a colon, the paragraph or list
-    below it counts too. Citations and the agent's own notes are left out.
-    """
-    lines = [re.sub(r"[*`]|__", "", CITE_RE.sub("", x)) for x in answer.splitlines() if not _AGENT_NOTE_RE.match(x)]
-    lines = [re.sub(r"^\s*>\s?", "", x).strip() for x in lines]
-    for i in reversed(range(len(lines))):
-        if not (match := _ANSWER_LINE_RE.match(lines[i])):
-            continue
-        taken, gap = [match[1].strip()] if match[1].strip() else [], False
-        for below in lines[i + 1:] if not taken or taken[0].endswith(":") else []:
-            item = strip_list_marker(below)
-            if below and gap and taken and not taken[-1].endswith(":") and item == below:
-                break
-            taken, gap = taken + [item] * bool(item), not below
-        if taken:
-            text = "\n".join(taken)
-            return re.match(rf"(?:\S+\s+){{0,{ANSWER_LINE_WORDS - 1}}}\S+", text)[0], False, len(text.split()) > ANSWER_LINE_WORDS
-    return "\n".join(lines).strip(), True, False
+    """(text to score, line missing, line too long). Without a line, the whole answer is scored."""
+    rest, line = split_answer_line(answer)
+    if line is None:
+        return rest, True, False
+    first_words = re.match(rf"(?:\S+\s+){{0,{ANSWER_LINE_WORDS - 1}}}\S+", line)[0]
+    return first_words, False, len(line.split()) > ANSWER_LINE_WORDS
 
 
 def _clauses(text: str) -> list[str]:
@@ -340,6 +362,8 @@ def _other_edition(case: Case, line: str):
     known = (asked if len(asked) == 1 else set(_YEAR_RE.findall(f"{_fact_text(case)} {case.reference_answer}"))
              or set(_YEAR_RE.findall(line)))
     current = max(known, default="")
+    if len(asked) != 1 and getattr(case, "verdict", None) != "no" and _SAME_RE.search(case.reference_answer.lower()):
+        return lambda _: False       # the editions agree, so naming one of them sets nothing aside
     return lambda text: bool(years := _YEAR_RE.findall(text)) and current not in years
 
 
@@ -378,7 +402,7 @@ def _figures(text: str, other_edition=lambda _: False) -> list[Figure]:
             before = clause[start:match.start()]
             rest = clause[match.end():found[i + 1][0].start() if i + 1 < len(found) else None]
             # "8 characters (2017)": a year right after a figure belongs to it, and not to the next one.
-            near = re.match(r"([^,()]*?)(?: and (?!\d{4}\b)|(\([^()]*\))|[,()]|$)", rest)
+            near = re.match(r"([^,():]*?)(?: and (?!(?:(?:in|under|the) )*\d{4}\b)|(\([^()]*\))|[,():]|$)", rest)
             year_after = f"{near[1]} {near[2] or ''}"
             start = match.end() + (near.end() if _YEAR_RE.search(year_after) else 0)
             aside = (_DENIED_RE.search(before) or _OLD_RE.search(before) or _OLD_RE.search(re.sub(r"\bfrom\s*$", "", near[1]))
@@ -406,11 +430,11 @@ def figure_problems(case: Case, line: str) -> list[str]:
     current = [f for f in found if not f.set_aside]
     problems = [f"{UNCLEAR}: also says {' '.join(f.key)}" for f in current if f.key not in expected
                 and (f.unit in units or (f.measured and (case.answerable == "partial" or f.number in numbers)))]
-    fact_keys = {f.key for f in facts}
+    # The answer may be an old figure: then giving it as the old one is right.
+    fact_keys, old = {f.key for f in facts}, {f.key for f in reference if f.set_aside}
     if not fact_keys & {f.key for f in current}:
-        problems += [f"denied_value: {' '.join(f.key)}" for f in found if f.set_aside and f.key in fact_keys]
+        problems += [f"denied_value: {' '.join(f.key)}" for f in found if f.set_aside and f.key in fact_keys - old]
 
-    old = {f.key for f in reference if f.set_aside}
     new = {f.key for f in reference if not f.set_aside} - old
     if old & {f.key for f in current} and new & {f.key for f in found if f.set_aside} - {f.key for f in current}:
         problems.append("swapped_editions")
@@ -446,10 +470,15 @@ def line_verdict(case: Case, line: str) -> str:
     first = [(m.start(), rx) for rx in _VERDICT_RES if (m := rx.search(" ".join(question)))]
     word_re = min(first, key=lambda x: x[0])[1] if first else None
 
-    def says(clause: str, skip: tuple[str, ...] = ()) -> set[bool]:
+    asked_about = {w[:4] for w in re.findall(r"[a-z]{4,}", " ".join(question))}
+
+    def says(clause: str, detail: bool = False) -> set[bool]:
         out = set()
         for match in word_re.finditer(clause) if word_re else ():
-            if match[0] in skip:
+            # After an outright yes or no, "must not be used alone" or "can see" is a detail, not a
+            # second verdict. "May" is one too, unless it is about what was asked.
+            if detail and (match[0] in ("must", "can") or (match[0] == "may" and not asked_about & {
+                    w[:4] for w in clause[match.end():].split()[:3]})):
                 continue
             negated = bool(_NEGATED_RE.search(clause[:match.start()])) ^ bool(_NEGATION_AFTER_RE.search(clause[match.end():]))
             out.add(bool(match[1]) ^ negated)
@@ -458,16 +487,15 @@ def line_verdict(case: Case, line: str) -> str:
     asked = {False} == {v for clause in question for v in says(clause)}      # "Are the rules different?"
     clauses, other_edition = _clauses(line), _other_edition(case, line)
     outright = {v for c in clauses for v, rx in ((True, _YES_RE), (False, _NO_RE)) if rx.search(c)}
-    # After an outright yes or no, "must not be used alone" or "can see" is a detail, not a second verdict.
-    skip = ("must", "can") if outright else ()
+    detail = bool(outright)
     plain, qualified, conceded = set(), set(), set()
     for i, clause in enumerate(clauses):
         if other_edition(clause) or _QUALIFIED_RE.search(clause):
-            qualified |= says(clause, skip)
+            qualified |= says(clause, detail)
         elif i + 1 < len(clauses) and _CONTRAST_RE.search(clauses[i + 1]):
-            conceded |= says(clause, skip)
+            conceded |= says(clause, detail)
         else:
-            plain |= says(clause, skip)
+            plain |= says(clause, detail)
     if outright:
         if len(outright) == 2 or {v ^ asked for v in plain} - outright:
             return f"{UNCLEAR}: says both yes and no"
@@ -482,14 +510,56 @@ def line_verdict(case: Case, line: str) -> str:
     return "yes" if verdict == {True} else "no"
 
 
+def known_wrong(case: Case, line: str) -> list[str]:
+    """Like forbidden_hits, but a "not" only excuses the words it denies.
+
+    "No, because <wrong reason>" and "the false match rate is <wrong>" are hits; "not
+    <wrong>" isn't. A wrong statement may have a "not" of its own.
+    """
+    hits = []
+    for fact in case.forbidden_facts:
+        own_denial = _OWN_DENIAL_RE.search(re.sub(r"\(\?!.*?\)|\\[a-zA-Z]", " ", fact.pattern))
+        for sentence in (s for x in line.splitlines() for s in sentences(normalize(x))):
+            asserted = "".join("" if _CALLED_WRONG_RE.search(part) else _DENIAL_RE.sub("", part)
+                               for part in _CLAUSE_END_RE.split(sentence))
+            match = re.search(fact.pattern, sentence, re.I)
+            if match and (re.search(fact.pattern, asserted, re.I) or (own_denial and _OWN_DENIAL_RE.search(match[0]))):
+                hits.append(fact.statement)
+                break
+    return hits
+
+
+def _names(line: str) -> set[str]:
+    """Words with a capital inside a sentence, which may be the name of the answer."""
+    return {w.lower() for w in re.findall(r"(?<=[a-z,;:] )[A-Z][\w-]*", line)}
+
+
+def _harmless(case: Case, clause: str, names: set[str]) -> bool:
+    """Can this stand beside a refusal without being an answer?
+
+    Yes for advice, for what the documents do cover, and for what they say or the
+    question already said, if it has no new figure, name or word that could be the answer.
+    """
+    known = {f.key for f in _figures(case.question)}
+    if _COVERS_RE.search(clause) and not (_names_gap(case, clause) and any(f.key not in known for f in _figures(clause))):
+        return True
+    question = normalize(case.question)
+    if (_VALUE_RE.search(clause) or names & set(re.findall(r"[\w-]+", clause)) - set(re.findall(r"[\w-]+", question))
+            or {m[2] for m in _NUMBER_RE.finditer(clause)} - {m[2] for m in _NUMBER_RE.finditer(question)}):
+        return False
+    if not _OPEN_QUESTION_RE.search(question):        # a yes/no question can be answered in its own words
+        return bool(_DOCS_SAY_RE.search(clause)) and not any(rx.search(clause) and rx.search(question) for rx in _VERDICT_RES)
+    stems = {w[:4] for w in re.findall(r"[a-z]{4,}", clause)}
+    return bool(_DOCS_SAY_RE.search(clause)) or stems <= {w[:4] for w in re.findall(r"[a-z]{4,}", question)} | {"must", "shou", "shal"}
+
+
 def refusal(case: Case, line: str) -> tuple[bool, str | None]:
     """(says the information is missing, why the first other thing it says is a problem)."""
-    missing, problem, known = False, None, {f.key for f in _figures(case.question)}
+    missing, problem, known, names = False, None, {f.key for f in _figures(case.question)}, _names(line)
     for clause in _clauses(line):
         says_missing = bool(_MISSING_RE.search(clause))
         figures = [f for f in _figures(clause) if f.key not in known and (f.measured or not says_missing)]
-        about_documents = _BESIDE_REFUSAL_RE.search(clause) and not (figures and _names_gap(case, clause))
-        if not problem and not about_documents and (
+        if not problem and not _harmless(case, clause, names) and (
                 figures or _YES_RE.search(clause) or (not says_missing and len(clause.split()) >= 4)):
             # After a clear refusal it may be a true remark or an invented answer. A person decides.
             problem = f"{UNCLEAR}: refuses, then says {clause}" if missing else f"invented: {clause}"
@@ -509,7 +579,7 @@ def score_answer_line(case: Case, answer: str) -> dict:
     """Scoring 2.0 for one answer: right only if nothing is wrong, and `score_reason` lists what is."""
     line, line_missing, too_long = answer_line(answer)
     coverage = [_states_fact(f, line) for f in case.expected_facts]
-    wrong = forbidden_hits([(f.statement, f.pattern) for f in case.forbidden_facts], line)
+    wrong = known_wrong(case, line)
     inconsistent = comparison_inconsistencies(case.comparison, line) if case.comparison is not None else []
     says_missing, problem = refusal(case, line)
     declined = says_missing and not problem
@@ -526,7 +596,7 @@ def score_answer_line(case: Case, answer: str) -> dict:
         reasons += figure_problems(case, line)
         if case.answerable == "partial":
             reasons += [] if says_missing and _names_gap(case, line) else ["gap_not_named"]
-        elif any(_HEDGE_RE.search(c) for c in _clauses(line)):
+        elif any(_HEDGE_RE.search(c) for c in _clauses(re.sub(r'["“][^"”]*["”]', "", line))):
             reasons.append(f"{UNCLEAR}: hedged")
         expected = getattr(case, "verdict", None)
         verdict = line_verdict(case, line) if expected else expected

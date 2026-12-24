@@ -14,10 +14,11 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from citations import ABSTAIN_TEXT
+from citations import ABSTAIN_TEXT, CITE_RE, strip_list_marker
 
 ANSWER_LINE_WORDS = 40
-ANSWER_LINE_RE = re.compile(r"^[\s*_#-]*(?:final )?answer[\s*_]*:[\s*_]*(\S.*)$", re.I)
+_ANSWER_LINE_RE = re.compile(r"^[\s_#>-]*(?:final )?answer[\s_]*:[\s_]*(.*)$", re.I)
+_AGENT_NOTE_RE = re.compile(r"^\s*> (?:Note|⚠ Verification):")     # added by the agent, not by the model
 
 
 @dataclass(frozen=True)
@@ -27,13 +28,39 @@ class AnswerRules:
     refusal: str      # the whole answer when nothing was found, which needs no model
 
 
+def split_answer_line(answer: str) -> tuple[str, str | None]:
+    """(the answer without its last "Answer: ..." line, the text of that line or None).
+
+    If "Answer:" stands alone, or its line ends in a colon, the paragraph or list
+    below it belongs to the line. The scorer reads the line and the citation checks
+    read the rest, so both use this function. The line comes without citations and markup.
+    """
+    raw = answer.splitlines()
+    notes = {i for i, x in enumerate(raw) if _AGENT_NOTE_RE.match(x)}
+    lines = [re.sub(r"^\s*>\s?", "", re.sub(r"[*`]|__", "", CITE_RE.sub("", x))).strip() for x in raw]
+    for i in reversed(range(len(raw))):
+        if i in notes or not (match := _ANSWER_LINE_RE.match(lines[i])):
+            continue
+        text, used, gap = [match[1].strip()] if match[1].strip() else [], {i}, False
+        for j in range(i + 1, len(raw)) if not text or text[0].endswith(":") else ():
+            if j in notes:
+                continue
+            item = strip_list_marker(lines[j])
+            if item and gap and text and not text[-1].endswith(":") and item == lines[j]:
+                break
+            if item:
+                text.append(item)
+                used.add(j)
+            gap = not lines[j]
+        if text:
+            return "\n".join(x for j, x in enumerate(raw) if j not in used).strip(), "\n".join(text)
+    return "\n".join(x for j, x in enumerate(lines) if j not in notes).strip(), None
+
+
 def without_answer_line(answer: str) -> str:
-    """The answer without its last "Answer: ..." line, or all of it if there is nothing else."""
-    lines = answer.splitlines()
-    found = [i for i, line in enumerate(lines) if ANSWER_LINE_RE.match(line)]
-    if not found:
-        return answer
-    return "\n".join(lines[:found[-1]] + lines[found[-1] + 1:]).strip() or answer
+    """The answer without its last "Answer: ..." line, or all of it if there is no line or nothing else."""
+    rest, line = split_answer_line(answer)
+    return answer if line is None else rest or answer
 
 
 ANSWER_LINE = (
