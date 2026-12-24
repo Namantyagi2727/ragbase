@@ -316,6 +316,19 @@ def test_costs_and_problems_are_counted_per_approach(tmp_path, questions):
     assert "used during development" in md and "Nobody has read the answers yet" in md
 
 
+def test_the_report_names_the_search_settings_and_the_title_line(tmp_path, questions):
+    ids = questions(4)
+    make_run(tmp_path / "a", ids, *outcome(4, 1, 0, both_right=1), extra_modes=["everything"])
+    make_run(tmp_path / "b", ids, *outcome(4, 1, 0, both_right=1), title_lines=False)
+    a, b = ((fair_report.build([(n, tmp_path / n)], tmp_path / f"out-{n}"), (tmp_path / f"out-{n}/fair_report.md").read_text())[1]
+            for n in "ab")
+    for text in ("1,200 characters (150 of them shared with the next)", "50 candidates", "with the reranker", "window 12,288",
+                 "on the cpu", "Every passage starts with its document's title and year"):
+        assert text in a, text
+    assert "Paste everything reads whole files, which already open with them" in a
+    assert "title and year" not in b and "Paste everything reads whole files" not in b
+
+
 def test_runs_that_cannot_be_compared_are_refused(tmp_path, questions):
     ids = questions(40)
     sides = outcome(40, 0, 0)

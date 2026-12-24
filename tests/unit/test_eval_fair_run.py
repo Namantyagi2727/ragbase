@@ -4,7 +4,7 @@ import hashlib
 import json
 import random
 from collections import Counter
-from dataclasses import replace
+from dataclasses import asdict, replace
 from itertools import combinations, permutations
 
 import httpx
@@ -58,6 +58,120 @@ def test_a_changed_corpus_stops_the_run(locked_file, tmp_path):
     (tmp_path / "sets/large/corpus/alpha.txt").write_text("changed")
     with pytest.raises(ValueError, match="checksum mismatch for corpus/alpha.txt"):
         h.run(h.config_for(tmp_path))
+
+
+# --- search settings --------------------------------------------------------
+
+FINAL = {"chunk_size": 1200, "chunk_overlap": 150, "title_lines": True, "candidate_pool": 50, "reranking": True, "top_k": 12,
+         "max_evidence": 12, "num_ctx": 12288, "answer_tokens": 1024, "search_device": "cpu"}
+
+
+def test_a_fair_run_uses_the_final_search_settings_and_the_small_set_keeps_its_own(tmp_path):
+    fair = asdict(runner.EvalConfig(out_dir="x", question_set="large"))
+    assert {k: fair[k] for k in FINAL} == FINAL
+    small = asdict(runner.EvalConfig(out_dir="x"))
+    assert {k: small[k] for k in FINAL} == {
+        "chunk_size": config.CHUNK_SIZE, "chunk_overlap": config.CHUNK_OVERLAP, "title_lines": False,
+        "candidate_pool": config.CANDIDATE_POOL, "reranking": config.RERANKING_ENABLED, "top_k": config.TOP_K,
+        "max_evidence": config.AGENT_MAX_EVIDENCE, "num_ctx": config.LLM_NUM_CTX, "answer_tokens": None, "search_device": None}
+    own = runner.EvalConfig(out_dir="x", question_set="large", chunk_size=800, title_lines=False, reranking=False, candidate_pool=20)
+    assert (own.chunk_size, own.title_lines, own.reranking, own.candidate_pool) == (800, False, False, 20)
+
+
+def test_the_command_line_leaves_the_defaults_to_the_set(locked_file, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(runner, "preflight", lambda cfg: seen.append(asdict(cfg)) or "stop here")
+    for args in ([], ["--set", "large"], ["--set", "large", "--no-title-lines", "--no-rerank", "--chunk-size", "800"]):
+        assert cli(["run", "--out", str(tmp_path / "x"), "--model", "tiny", *args]) == 3
+    small, fair, own = seen
+    assert small == asdict(runner.EvalConfig(out_dir=str(tmp_path / "x"), generator_model="tiny"))
+    assert {k: fair[k] for k in FINAL} == FINAL
+    assert (own["title_lines"], own["reranking"], own["chunk_size"], own["chunk_overlap"]) == (False, False, 800, 150)
+
+
+def test_the_search_settings_reach_the_index_and_the_retriever(locked_file, tmp_path, monkeypatch):
+    seen = {}
+    for module, name in ((runner.ingest, "ingest_documents"), (runner.r, "get_retriever")):
+        real = getattr(module, name)
+        monkeypatch.setattr(module, name, lambda real=real, name=name, **kw: seen.update({name: kw}) or real(**kw))
+    h.run(h.config_for(tmp_path, modes=["standard"]))
+    built, found = seen["ingest_documents"], seen["get_retriever"]
+    assert (built["chunk_size"], built["chunk_overlap"], built["title_lines"], built["device"]) == (1200, 150, True, "cpu")
+    assert (found["candidate_pool"], found["top_k"], found["device"]) == (50, 12, "cpu")
+    texts = [c["text"] for c in runner.r.load_tfidf(str(tmp_path / "run/index"))[2]]
+    assert sorted(t.split("\n")[0] for t in texts) == ["Alpha depot, 2025", "Beta depot, 2025"]
+
+
+def test_a_set_without_titles_stops_before_any_model_call(locked_file, tmp_path):
+    manifest = tmp_path / "sets/large/corpus/MANIFEST.json"
+    data = json.loads(manifest.read_text())
+    del data["titles"]["corpus/beta.txt"]
+    manifest.write_text(json.dumps(data))
+    server = h.Server()
+    with pytest.raises(ValueError, match="no usable title .* beta.txt"):
+        h.run(h.config_for(tmp_path), server)
+    assert not server.prompts and not (tmp_path / "run/records.jsonl").exists()
+    h.run(h.config_for(tmp_path, title_lines=False), server)
+
+
+def test_the_slice_has_the_titles_of_the_full_documents():
+    full, part = (runner.ingest.read_titles(str(dataset.SETS_DIR / name / "corpus")) for name in ("nist", "nist_slice"))
+    files = runner.ingest.list_ingestible_files(str(dataset.SETS_DIR / "nist_slice/corpus"))
+    assert files and part == {name: full[name] for name in files}
+
+
+def _interrupted(tmp_path, **fields):
+    cfg = h.config_for(tmp_path, modes=["standard"], **fields)
+    with pytest.raises(RuntimeError):
+        h.run(cfg, h.Server(fail_at=3, error=RuntimeError("power cut")))
+    return cfg
+
+
+@pytest.mark.parametrize("change", [{"chunk_size": 800}, {"chunk_overlap": 0}, {"title_lines": False}, {"candidate_pool": 20},
+                                    {"search_device": "mps"}, {"num_ctx": 16384}])
+def test_a_run_cannot_be_continued_with_other_search_settings(locked_file, tmp_path, change):
+    _interrupted(tmp_path)
+    with pytest.raises(ValueError, match=f"other settings .{next(iter(change))}"):
+        h.run(h.config_for(tmp_path, modes=["standard"], **change))
+
+
+def test_a_run_from_before_a_setting_existed_counts_as_run_without_it(locked_file, tmp_path):
+    cfg = _interrupted(tmp_path)
+    path = tmp_path / "run/config.json"
+    saved = json.loads(path.read_text())
+    del saved["config"]["title_lines"], saved["config"]["search_device"]
+    path.write_text(json.dumps(saved))
+    with pytest.raises(ValueError, match="title_lines, search_device"):
+        h.run(cfg)
+
+
+@pytest.mark.parametrize("change", [{"chunk_size": 800}, {"chunk_overlap": 0}, {"title_lines": False}, {"embed_model": "other"},
+                                    {"search_device": "mps"}])
+def test_an_index_is_only_reused_with_the_settings_it_was_built_with(locked_file, tmp_path, monkeypatch, change):
+    """The crash came after the index and before config.json, so only the index can tell."""
+    built = []
+    real = runner.ingest.ingest_documents
+    monkeypatch.setattr(runner.ingest, "ingest_documents", lambda **kw: built.append(kw) or real(**kw))
+    _interrupted(tmp_path)
+    for name in ("config.json", "records.jsonl"):
+        (tmp_path / "run" / name).unlink()
+    server = h.Server()
+    with pytest.raises(ValueError, match=f"index .* other settings .*{next(iter(change))}"):
+        h.run(h.config_for(tmp_path, modes=["standard"], **change), server)
+    assert not server.prompts
+    h.run(h.config_for(tmp_path, modes=["standard"]), server)
+    assert len(built) == 1
+
+
+def test_an_index_of_other_documents_is_not_reused(locked_file, tmp_path):
+    cfg = _interrupted(tmp_path)
+    corpus = tmp_path / "sets/large/corpus"
+    (corpus / "alpha.txt").write_text("The Alpha depot opens at 8.")
+    data = json.loads((corpus / "MANIFEST.json").read_text())
+    data["files"]["corpus/alpha.txt"] = hashlib.sha256((corpus / "alpha.txt").read_bytes()).hexdigest()
+    (corpus / "MANIFEST.json").write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="other settings .corpus"):
+        h.run(cfg)
 
 
 # --- order ------------------------------------------------------------------
@@ -144,7 +258,7 @@ def test_a_fair_run_pastes_everything_for_all_questions_or_for_none(locked_file,
     short, long = (runner.everything_tokens(probe, c, docs) for c in cases)
     assert short < long
     for window, statuses in ((long + 100, {"answered"}), (long + 99, {"does_not_fit"})):
-        cfg = h.config_for(tmp_path, modes=["everything"], answer_tokens=100, num_ctx=window, out_dir=str(tmp_path / str(window)))
+        cfg = h.config_for(tmp_path, modes=["everything"], answer_tokens=100, num_ctx=window, title_lines=False, out_dir=str(tmp_path / str(window)))
         h.run(cfg, cases=cases)
         assert {r["status"] for r in h.records(cfg)} == statuses
 
@@ -253,7 +367,7 @@ def test_each_answer_records_its_times_its_place_and_what_the_server_said(locked
     assert searched == {"standard", "agentic"}
     meta = json.loads((tmp_path / "run/config.json").read_text())
     assert meta["environment"]["model"] == {"name": "tiny:latest", "digest": "d" * 64}
-    assert meta["config"]["num_ctx"] == 8192 and meta["config"]["call_timeout_s"] == 600
+    assert meta["config"]["num_ctx"] == 12288 and meta["config"]["call_timeout_s"] == 600
     assert meta["config"]["max_evidence"] == meta["config"]["top_k"] == 12 and meta["config"]["think"] is False
     assert meta["everything"] == {"documents": ["alpha.txt", "beta.txt"], "pieces": 2, "documents_before_question": True}
     # one warm-up, which is no record, and one second read per "everything" answer
@@ -353,6 +467,10 @@ def test_the_candidate_pool_and_reranker_settings_reach_the_retriever(locked_fil
     monkeypatch.setattr(runner.r, "get_retriever", lambda **kw: seen.update(kw) or real(**kw))
     h.run(h.config_for(tmp_path, modes=["standard"], candidate_pool=33))
     assert seen["candidate_pool"] == 33 and seen["rerank_model"] == config.RERANK_MODEL
+
+
+def test_earlier_replies_count_one_and_a_half_times():
+    assert runner._earlier_reply(runner.EvalConfig(out_dir="x", fair=True)) == 1536
 
 
 def test_a_window_too_small_for_the_longest_prompt_stops_before_any_question(locked_file, tmp_path):
@@ -488,6 +606,7 @@ def test_no_prompt_of_the_team_is_longer_than_the_window_check_says(locked_file,
         text = f"The Alpha and Beta depot number {i} opens at seven in the morning, and visitors sign in at the front desk. " * 7
         (corpus / f"d{i}.txt").write_text(text)
         manifest["files"][f"corpus/d{i}.txt"] = hashlib.sha256(text.encode()).hexdigest()
+        manifest["titles"][f"corpus/d{i}.txt"] = f"Depot {i}, 2025"
     (corpus / "MANIFEST.json").write_text(json.dumps(manifest))
 
     class Wordy(SentBack):
@@ -612,7 +731,7 @@ def test_a_failed_reranker_stops_a_fair_run_and_the_app_keeps_its_fallback(locke
                 raise RuntimeError("out of memory")
             return list(range(len(pairs)))
 
-    monkeypatch.setattr(runner.r, "_get_cross_encoder", lambda name: Reranker())
+    monkeypatch.setattr(runner.r, "_get_cross_encoder", lambda name, **kw: Reranker())
     for mode in ("standard", "agentic"):
         calls.clear()
         cfg = h.config_for(tmp_path, modes=[mode], reranking=True, out_dir=str(tmp_path / mode))
@@ -644,7 +763,7 @@ def test_a_prompt_that_is_too_long_counts_as_an_error_and_the_run_goes_on(locked
                 result.text = '{"verdicts": [' + "1" * 8000
             return result
 
-    cfg = h.config_for(tmp_path, modes=["standard", "agentic"])
+    cfg = h.config_for(tmp_path, modes=["standard", "agentic"], num_ctx=8192)
     h.run(cfg, Long())
     recs = h.records(cfg)
     failed = [r for r in recs if r.get("error")]
@@ -716,7 +835,7 @@ def test_reports_show_everything_and_keep_the_bare_question_out_of_comparisons(l
     assert s["keyword_correct"] == 1.0 and s["fact_evidence_cited"] == 1.0 and s["pool_size"] == 2
     assert s["mode_recall_at_k"] is None and s["first_read_p50_s"] == s["reread_p50_s"] == 0.5
     md = (tmp_path / "run/report.md").read_text()
-    assert "Question set `large` (dev part) · fair conditions · window 8,192" in md
+    assert "Question set `large` (dev part) · fair conditions · window 12,288" in md
     assert "isn't part of any comparison" in md
 
 
@@ -724,7 +843,7 @@ def test_does_not_fit_is_neither_right_nor_wrong(locked_file, tmp_path, monkeypa
     text = "The Gamma depot is closed. " * 3000
     corpus = tmp_path / "sets/large/corpus"
     (corpus / "gamma.txt").write_text(text)
-    cfg = h.config_for(tmp_path)
+    cfg = h.config_for(tmp_path, title_lines=False)
     h.run(cfg)
     out = report.build(tmp_path / "run")
     s = out["summary"]["everything"]

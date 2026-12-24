@@ -1,6 +1,6 @@
 # Passwords and other authenticators, 2017 and 2025
 
-A small set (under 90,000 characters) made so that all of it fits in one prompt. Every section is copied word for word from the files in `../nist/corpus/`. Sources, credit and changes are in `../nist/README.md`.
+A small set (under 90,000 characters) made so that all of it fits in one prompt: about 24,000 tokens, so it needs a larger window than the full set's 12,288. Every section is copied word for word from the files in `../nist/corpus/`. Sources, credit and changes are in `../nist/README.md`.
 
 | File | Sections |
 |---|---|

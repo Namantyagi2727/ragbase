@@ -3,5 +3,9 @@
   "files": {
     "corpus/nist_authentication_2017.txt": "e061be9683c574e2baff2550f7587a2a60ae2d38faea8eaa2a0f932aafddefe4",
     "corpus/nist_authentication_2025.txt": "d8c8f1dea4ccc494bd4bc6aebe0d9b12422618769a7e8cd983d2dd440243c92c"
+  },
+  "titles": {
+    "corpus/nist_authentication_2017.txt": "Authentication and Lifecycle Management (volume B), 2017",
+    "corpus/nist_authentication_2025.txt": "Authentication and Authenticator Management (volume B), 2025"
   }
 }

@@ -84,11 +84,13 @@ class EvalConfig:
     temperature: Optional[float] = None          # None = the application's own defaults
     base_seed: Optional[int] = 1000              # repeat i uses base_seed + i; None = unseeded
     top_k: Optional[int] = None                  # passages the single search reads; fair: 12
-    candidate_pool: int = config.CANDIDATE_POOL
-    reranking: bool = config.RERANKING_ENABLED
+    candidate_pool: Optional[int] = None         # candidates before reranking; fair: 50
+    reranking: Optional[bool] = None             # fair: True
     embed_model: str = config.EMBED_MODEL
-    chunk_size: int = config.CHUNK_SIZE
-    chunk_overlap: int = config.CHUNK_OVERLAP
+    chunk_size: Optional[int] = None             # characters; fair: 1200, plus the title line
+    chunk_overlap: Optional[int] = None          # fair: 150
+    title_lines: Optional[bool] = None           # every passage starts with its document's title; fair: True
+    search_device: Optional[str] = None          # where the search models run; fair: "cpu". App: their own choice
     rerank_model: str = config.RERANK_MODEL
     max_revisions: int = config.AGENT_MAX_REVISIONS
     original_ref: str = "909df31"                # pre-upgrade commit for the baseline mode
@@ -103,7 +105,7 @@ class EvalConfig:
     # Limits, the same for every approach. None becomes the app's own value, or in a fair run the
     # value on the right.
     max_evidence: Optional[int] = None           # passages an answer may be written from; fair: top_k
-    num_ctx: Optional[int] = None                # context window; fair: 8192
+    num_ctx: Optional[int] = None                # context window; fair: 12288
     answer_tokens: Optional[int] = None          # longest reply to any call; fair: 1024. App: no limit
     call_timeout_s: Optional[float] = None       # fair: 600
     agent_timeout_s: Optional[float] = None      # for one answer of the agent or the team; fair: 600
@@ -116,10 +118,13 @@ class EvalConfig:
         if self.top_k is None:
             self.top_k = 12 if self.fair else config.TOP_K
         limits = (
-            {"max_evidence": self.top_k, "num_ctx": 8192, "answer_tokens": 1024, "call_timeout_s": 600.0,
+            {"chunk_size": 1200, "chunk_overlap": 150, "title_lines": True, "candidate_pool": 50, "reranking": True,
+             "search_device": "cpu", "max_evidence": self.top_k, "num_ctx": 12288, "answer_tokens": 1024, "call_timeout_s": 600.0,
              "agent_timeout_s": 600.0, "think": False, "sampling": dict(SAMPLING)}
             if self.fair else
-            {"max_evidence": config.AGENT_MAX_EVIDENCE, "num_ctx": config.LLM_NUM_CTX,
+            {"chunk_size": config.CHUNK_SIZE, "chunk_overlap": config.CHUNK_OVERLAP, "title_lines": False,
+             "candidate_pool": config.CANDIDATE_POOL, "reranking": config.RERANKING_ENABLED,
+             "max_evidence": config.AGENT_MAX_EVIDENCE, "num_ctx": config.LLM_NUM_CTX,
              "call_timeout_s": config.LLM_TIMEOUT_S, "agent_timeout_s": config.AGENT_TIME_BUDGET_S})
         for name, value in limits.items():
             if getattr(self, name) is None:
@@ -154,6 +159,10 @@ def _same_limits(cfg: EvalConfig) -> bool:
     agent, team = agent_settings(cfg), team_settings(cfg)
     return (agent.simple_k, agent.max_evidence, agent.time_budget_s, agent.answer_rules, agent.max_revisions) == (
         team.passages_per_search, team.max_evidence, team.time_budget_s, team.answer_rules, team.max_corrections)
+
+
+# Settings that a config.json from before they existed doesn't name, and what such a run used.
+_ADDED_LATER = {"title_lines": False, "search_device": None}
 
 
 def config_problem(cfg: EvalConfig) -> Optional[str]:
@@ -260,12 +269,22 @@ def preflight(cfg: EvalConfig) -> Optional[str]:
 
 
 def build_index(cfg: EvalConfig, run_dir: Path, embeddings=None) -> str:
-    index_dir = run_dir / "index"
-    if not (index_dir / ingest.MANIFEST_FILE).exists():      # written last, so a crash can't leave half an index
+    """The run's index. One from an earlier start is only used again if it was built in the same way."""
+    index_dir, corpus_dir = run_dir / "index", question_set(cfg.question_set).corpus_dir
+    built_with = index_dir / "built_with.json"
+    settings = {name: getattr(cfg, name) for name in ("chunk_size", "chunk_overlap", "title_lines", "embed_model", "search_device")}
+    settings["corpus"] = hashlib.sha256((corpus_dir / "MANIFEST.json").read_bytes()).hexdigest()
+    if (index_dir / ingest.MANIFEST_FILE).exists():          # written last, so a crash can't leave half an index
+        # An index without this file is from an older run, whose config.json was checked already.
+        earlier = json.loads(built_with.read_text()) if built_with.exists() else settings
+        if (changed := [name for name in settings if earlier.get(name) != settings[name]]):
+            raise ValueError(f"the index in {run_dir} was built with other settings ({', '.join(changed)}). Use a new folder")
+    else:
+        lock.save_json(built_with, settings)
         report = ingest.ingest_documents(
-            ingest_dir=str(question_set(cfg.question_set).corpus_dir), index_dir=str(index_dir),
+            ingest_dir=str(corpus_dir), index_dir=str(index_dir),
             chunk_size=cfg.chunk_size, chunk_overlap=cfg.chunk_overlap, embed_model=cfg.embed_model,
-            embeddings=embeddings,
+            embeddings=embeddings, title_lines=cfg.title_lines, device=cfg.search_device,
         )
         problems = [f"{name} {why}" for name, why in report.skipped] + report.warnings
         if problems:
@@ -514,10 +533,10 @@ def schedule(cfg: EvalConfig, cases: list[Case], everything_fits: bool = True) -
 
 
 def _earlier_reply(cfg: EvalConfig) -> int:
-    """Estimated tokens of a reply at the limit, when it is part of a later prompt. Estimates run up to
-    1.4 times too high (see estimate_tokens). Text with more symbols than that can still be too long.
-    That one answer then counts as an error."""
-    return cfg.answer_room * 7 // 5
+    """Estimated tokens of a reply at the limit, when it is part of a later prompt. It counts one and a half
+    times, because estimates run up to 1.4 times too high (see estimate_tokens). Text with more symbols
+    than that can still be too long. That one answer then counts as an error."""
+    return cfg.answer_room * 3 // 2
 
 
 def densest_passages(cfg: EvalConfig, chunks: list[dict]) -> list:
@@ -665,7 +684,8 @@ def _run(cfg: EvalConfig, model_factory, embeddings, cases, progress, locked_fil
     started = time.time()
     previous = json.loads((run_dir / "config.json").read_text()) if (run_dir / "config.json").exists() else {}
     settings = json.loads(json.dumps(asdict(cfg)))
-    changed = [name for name, value in previous.get("config", {}).items()
+    before = {**_ADDED_LATER, **previous["config"]} if previous else {}
+    changed = [name for name, value in before.items()
                if name not in _MAY_CHANGE and settings.get(name) != value]
     if changed:
         raise ValueError(f"{run_dir} was started with other settings ({', '.join(changed)}). Use a new folder")
@@ -674,7 +694,8 @@ def _run(cfg: EvalConfig, model_factory, embeddings, cases, progress, locked_fil
     index_dir = build_index(cfg, run_dir, embeddings)
     retriever = r.get_retriever(index_dir=index_dir, embed_model=cfg.embed_model, top_k=cfg.top_k,
                                 reranking=cfg.reranking, embeddings=embeddings, candidate_pool=cfg.candidate_pool,
-                                rerank_model=cfg.rerank_model, rerank_fallback=not cfg.fair)
+                                rerank_model=cfg.rerank_model, rerank_fallback=not cfg.fair,
+                                device=cfg.search_device)
     if cfg.fair:
         check_window(cfg, selected, r.load_tfidf(index_dir)[2])
     documents: list[Document] = []

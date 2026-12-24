@@ -130,7 +130,9 @@ def test_the_next_model_must_run_under_the_same_conditions_as_the_first(locked_f
     _model(monkeypatch)
     h.run(_config(tmp_path), locked_file=locked_file)
     second = {"generator_model": "big", "out_dir": str(tmp_path / "big")}
-    for field, machine, fields in (("answer_tokens", {}, {"answer_tokens": 800}), ("commit", {"commit": "two"}, {}),
+    for field, machine, fields in (("answer_tokens", {}, {"answer_tokens": 800}), ("title_lines", {}, {"title_lines": False}),
+                                   ("search_device", {}, {"search_device": "mps"}), ("chunk_size", {}, {"chunk_size": 800}),
+                                   ("commit", {"commit": "two"}, {}),
                                    ("ollama_version", {"version": "0.2"}, {})):
         _model(monkeypatch, "big", "e" * 64, **machine)
         assert field in _refusal(tmp_path, locked_file, **second, **fields)

@@ -488,6 +488,16 @@ def _markdown(out: dict) -> str:
            "", "## The runs", ""]
     md += [f"- {name}: `{x['name']}`, digest `{x['digest']}`, commit `{x['commit']}`" for name, x in out["models"].items()]
     s = out["settings"]
-    md += [f"- Every approach: up to {s['top_k']} passages of {s['chunk_size']} characters, window {s['num_ctx']:,}, replies up to "
-           f"{s['answer_tokens']:,} tokens, time limit {s['agent_timeout_s']:g} s, thinking {'on' if s['think'] else 'off'}", ""]
+    md += [f"- Every approach: window {s['num_ctx']:,}, replies up to {s['answer_tokens']:,} tokens, time limit "
+           f"{s['agent_timeout_s']:g} s, thinking {'on' if s['think'] else 'off'}",
+           f"- Every approach that searches: answers from up to {s['top_k']} passages of {s['chunk_size']:,} characters "
+           f"({s['chunk_overlap']} of them shared with the next), chosen from {s['candidate_pool']} candidates "
+           f"{'with' if s['reranking'] else 'without'} the reranker. The search models ran on "
+           f"{'the ' + s['search_device'] if s.get('search_device') else 'a device of their own choice'}."]
+    if s.get("title_lines"):
+        md.append("- Every passage starts with its document's title and year, so that search and the model can tell the editions "
+                  "apart. The passage length doesn't count that line."
+                  + (" Paste everything reads whole files, which already open with them."
+                     if any("everything" in costs for costs in out["costs"].values()) else ""))
+    md.append("")
     return "\n".join(md)

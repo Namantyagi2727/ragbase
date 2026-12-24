@@ -11,7 +11,7 @@ RAGBase evaluation command line.
 Another question set (evals/sets/<name>/) runs under fair conditions, with limits you can set:
 
     python -m evals run --set large --modes standard,agentic,team,everything --repeats 3 --model NAME \\
-        --passages 10 --num-ctx 8192 --answer-tokens 1024 --timeout 600 --out evals/results/large-dev
+        --passages 12 --num-ctx 12288 --answer-tokens 1024 --timeout 600 --out evals/results/large-dev
     python -m evals run --set large --part locked --locked-file PATH --label official ... --out DIR
 
 The second form is the final run: evals/lock.py has its rules. If it is interrupted, repeat it with
@@ -77,9 +77,12 @@ def main(argv: list[str] | None = None) -> int:
                      help="equal limits, approaches in turn, one warm-up (default for every set except small)")
     run.add_argument("--passages", type=int, default=None,
                      help="passages the single search and the agent may each read")
-    run.add_argument("--candidate-pool", type=int, default=config.CANDIDATE_POOL)
-    run.add_argument("--chunk-size", type=int, default=config.CHUNK_SIZE)
-    run.add_argument("--chunk-overlap", type=int, default=config.CHUNK_OVERLAP)
+    run.add_argument("--candidate-pool", type=int, default=None)
+    run.add_argument("--chunk-size", type=int, default=None)
+    run.add_argument("--chunk-overlap", type=int, default=None)
+    run.add_argument("--title-lines", action=argparse.BooleanOptionalAction, default=None,
+                     help="start every passage with its document's title (fair runs do)")
+    run.add_argument("--search-device", default=None, help="where the search models run, e.g. cpu (fair runs use the cpu)")
     run.add_argument("--num-ctx", type=int, default=None, help="context window, the same for every approach")
     run.add_argument("--answer-tokens", type=int, default=None, help="longest reply to any model call")
     run.add_argument("--timeout", type=float, default=None, help="seconds for one model call, and for a whole agent run")
@@ -173,10 +176,11 @@ def _dispatch(args: argparse.Namespace) -> int:
         cfg = runner.EvalConfig(out_dir=args.out, modes=_csv(args.modes), repeats=args.repeats,
                                 tags=_csv(args.tags), case_ids=_csv(args.cases), label=args.label,
                                 temperature=args.temperature, base_seed=args.seed,
-                                reranking=not args.no_rerank, generator_model=args.model,
+                                reranking=False if args.no_rerank else None, generator_model=args.model,
                                 question_set=args.set, part=args.part, fair=args.fair,
                                 candidate_pool=args.candidate_pool, chunk_size=args.chunk_size,
-                                chunk_overlap=args.chunk_overlap, num_ctx=args.num_ctx,
+                                chunk_overlap=args.chunk_overlap, title_lines=args.title_lines,
+                                search_device=args.search_device, num_ctx=args.num_ctx,
                                 answer_tokens=args.answer_tokens, call_timeout_s=args.timeout,
                                 agent_timeout_s=args.timeout, think=args.think, **limits)
         try:

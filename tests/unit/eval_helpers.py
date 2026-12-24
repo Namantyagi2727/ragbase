@@ -44,7 +44,8 @@ def make_set(tmp_path, monkeypatch):
     for name, text in DOCS.items():
         (root / "corpus" / name).write_text(text)
     files = {f"corpus/{n}": hashlib.sha256(t.encode()).hexdigest() for n, t in DOCS.items()}
-    (root / "corpus" / "MANIFEST.json").write_text(json.dumps({"version": "0.1", "files": files}))
+    titles = {f"corpus/{n}": f"{n.split('.')[0].title()} depot, 2025" for n in DOCS}
+    (root / "corpus" / "MANIFEST.json").write_text(json.dumps({"version": "0.1", "files": files, "titles": titles}))
     (root / "cases.jsonl").write_text("".join(json.dumps(c) + "\n" for c in DEV))
     locked_file = tmp_path / "private.jsonl"
     write_locked(root, locked_file, LOCKED)
