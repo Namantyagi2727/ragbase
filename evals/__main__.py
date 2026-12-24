@@ -49,8 +49,47 @@ LOCKED_RUN_HELP = f"""The final run on locked questions, once for each model:
         --model NAME --out evals/results/locked-NAME
 
 The approaches, the repeats and every setting have to match "locked" in the set's MANIFEST.json (see
-locked-block). If the run stops, use the same command again with --resume-reason "what happened".
-The folder has to be one that git ignores."""
+locked-block). The folder has to be one that git ignores.
+
+Before the first model, turn off Ollama's automatic updates, and keep a copy of every model
+(ollama cp NAME NAME-locked) and of evals/results/locked_runs.json after each start.
+
+If it stops: every saved answer stays, and an answer that is saved is never asked again. Use the same
+command with --resume-reason "what happened". What it can say, and the way forward:
+
+  the model server failed, took too long,   Check or restart Ollama, then the same command. An answer that
+  or doesn't answer a neutral prompt        keeps failing on a server that works is saved as an error or a
+                                            timeout, after two or three starts.
+  a fault in this program or its search     The same command. The same rule, and the report shows it as ours.
+  search doesn't work                       Free memory or restart the Mac, then the same command.
+  different questions in a row              Look for the cause. If it can't be removed, add --accept-failures.
+  another run is using ...                  Wait for it, or end it. A crash frees the folder by itself.
+  no --resume-reason                        Add it.
+  uncommitted changes, another commit       git stash, then git switch --detach COMMIT, with the commit it names.
+                                            That also brings back the manifest, the documents and the settings.
+  other settings, modes or repeats          Leave out what you added to the command.
+  another Ollama version                    Install the version it names (ollama.com/download, older ones on GitHub).
+  another digest, model not listed          ollama cp NAME-locked NAME brings back the exact model.
+  the locked file is missing or changed     Bring back the file with that checksum. Nothing else is accepted.
+  unfinished, resume with --out ...         Use that folder. If it was moved, move it back.
+  holds answers, but no locked run          Bring back your copy of evals/results/locked_runs.json.
+  the index has other settings, is broken   Delete only the folder "index" in the run's folder. It is built again. If
+  or wasn't built in full                   search then finds other passages, the run goes on and the report says so.
+  git doesn't ignore the folder             Use the commit of the first start, or bring back .gitignore.
+  a model that can't be downloaded          The search models are cached: set HF_HUB_OFFLINE=1.
+  no space left                             Free some. A half-written last line is removed at the next start.
+
+Once all answers are saved, only the reports can stop. They change nothing, so they can be repeated."""
+REPORT_STOPS_HELP = """If it stops, nothing is lost, and it can be repeated. The way forward:
+
+  isn't finished                            Finish that run (see: python -m evals run --help).
+  the locked file is missing or changed     Bring back the file with that checksum.
+  git doesn't ignore the folder             Write to a folder in evals/results.
+  the key doesn't match, or is lost         Run blind-export again with the same names. The IDs stay the same.
+  the readings leave out answers            Export without --modes, and have the missing answers read.
+  a mark is missing, unknown or twice       Correct the marks file.
+  the same reading                          Let each reader write reasons ("why").
+  more than one commit, version or digest   The lock doesn't let this happen to locked runs."""
 MARKS_HELP = """A marks file is one JSON object, with one mark for every answer in answers_to_mark.json:
 
     {"A001-5f0c2b7e": {"mark": "right", "why": "Both limits are given."},
@@ -91,6 +130,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--part", default="dev", choices=["dev", "locked"])
     run.add_argument("--locked-file", default=None, help="the private file with the locked questions")
     run.add_argument("--resume-reason", default=None, help="why an interrupted locked run is being continued")
+    run.add_argument("--accept-failures", action="store_true",
+                     help="save answers that keep failing as errors, even for many questions in a row (see below)")
     run.add_argument("--fair", action=argparse.BooleanOptionalAction, default=None,
                      help="equal limits, approaches in turn, one warm-up (default for every set except small)")
     run.add_argument("--passages", type=int, default=None,
@@ -168,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
                           epilog="    python -m evals fair-report --run NAME=DIR --run NAME=DIR --run NAME=DIR --locked-file PATH \\\n"
                                  "        --out DIR --key KEY_DIR/key.json --marks NAME=FILE --marks NAME=FILE [--settled FILE]\n\n"
                                  "--run and --marks take NAME=..., --key and --settled don't. The NAMEs of the runs have to be those "
-                                 "from\nblind-export.\n\n" + MARKS_HELP)
+                                 "from\nblind-export.\n\n" + MARKS_HELP + "\n\n" + REPORT_STOPS_HELP)
     exp = sub.add_parser("blind-export", help="answers for a reader who can't tell who wrote them, and the key",
                          formatter_class=plain,
                          epilog="    python -m evals blind-export --run NAME=DIR --run NAME=DIR --run NAME=DIR --locked-file PATH \\\n"
@@ -214,7 +255,6 @@ def _dispatch(args: argparse.Namespace) -> int:
     if args.cmd == "run":
         from evals import lock, runner
         from evals.meter import PromptTooLongError
-        from retriever import RerankingError
 
         limits = {"top_k": args.passages, "max_evidence": args.passages} if args.passages else {}
         cfg = runner.EvalConfig(out_dir=args.out, modes=_csv(args.modes), repeats=args.repeats,
@@ -241,8 +281,9 @@ def _dispatch(args: argparse.Namespace) -> int:
             if problem:
                 print(f"Cannot start the run: {problem}", file=sys.stderr)
                 return 3
-            runner.run(cfg, locked_file=args.locked_file, resume_reason=args.resume_reason)
-        except (LLMError, PromptTooLongError, RerankingError, runner.RunStopped, ValueError) as e:
+            runner.run(cfg, locked_file=args.locked_file, resume_reason=args.resume_reason,
+                       accept_failures=args.accept_failures)
+        except (LLMError, PromptTooLongError, runner.RunStopped, ValueError) as e:
             print(f"The run stopped: {e}", file=sys.stderr)
             return 3
         from evals import report

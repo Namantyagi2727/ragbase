@@ -60,13 +60,15 @@ RULES = [
     f"one. If the scorings don't agree on one of them, that part \"{DEPENDS}\".",
     f"Nothing is concluded from {SCORER} alone. Until two readers have marked every answer, the result is "
     f"\"{WAITING}\". After that, a difference is only called clear if {SCORER} and both readings show it.",
-    "An answer that takes longer than the time limit counts as wrong and isn't asked again, if the server answers a short "
-    "test prompt right after it. If it doesn't, the run stops and nothing is saved. An agent that runs out of time while "
+    "An answer that takes longer than the time limit counts as wrong and isn't asked again, if the server answers a "
+    "neutral prompt of the same length right after it. If it doesn't, the run stops and nothing is saved. After a restart and "
+    "such a test, the answer is asked once more, and another timeout counts. An agent that runs out of time while "
     "improving an answer also counts as wrong, although it had a first version.",
     "A prompt too long for the window counts as a wrong answer. A lost connection or an error from the model server "
-    "stops the run, and the answer is asked again. It only counts as wrong if the same answer fails with the same message "
-    "again while the server answers a neutral prompt of the same length. A fault in the evaluation program is treated in "
-    f"the same way and shown separately. {MAX_FAILED_IN_A_ROW} such answers in a row stop the run.",
+    "stops the run, and the answer is asked again after a restart. It only counts as wrong if it keeps failing in later "
+    "starts, although the server answered a neutral prompt of the same length just before. A fault in the evaluation program "
+    f"or its search is treated in the same way and shown separately. If answers to {MAX_FAILED_IN_A_ROW} questions in a row fail like "
+    "this, a person has to look before the run goes on.",
 ]
 TEAM_RULE = (
     "**The team** has two planned extra comparisons: with a single search, and with the agent. They don't change the main "
@@ -193,12 +195,21 @@ def load(runs: list[tuple[str, Path]], labels: str, locked_file: Optional[str]) 
     digests = [d for x in metas.values() if (d := x["environment"]["model"]["digest"])]
     if len(set(digests)) < len(digests):
         raise ValueError("two of the runs used the same model")
-    found = {name: _fixed_retrieval(Path(run_dir)) for name, run_dir in runs}
-    for name in others:
-        if (other := [q for q in found[first] if found[name].get(q) != found[first][q]]):
-            raise ValueError(f"search found other passages in {name} than in {first}, for {len(other)} question(s): "
-                             f"{', '.join(other[:5])}")
     return metas, rows
+
+
+def _search_differences(runs: list[tuple[str, Path]], metas: dict) -> dict:
+    """{name: the questions for which search didn't find what it found for the first model, or changed after a restart}.
+
+    The settings, documents and versions are the same (see load()), so this is the search models' doing.
+    """
+    found = {name: _fixed_retrieval(Path(run_dir)) for name, run_dir in runs}
+    first = found[runs[0][0]]
+    differences = {name: {
+        "from_first_model": [q for q in first if found[name].get(q) != first[q]],
+        "after_a_restart": sorted({q for change in metas[name].get("search_changes", []) for q in change["case_ids"]}),
+    } for name in found}
+    return {name: d for name, d in differences.items() if any(d.values())}
 
 
 def _scoring_commit() -> Optional[str]:
@@ -354,6 +365,7 @@ def build(runs: list[tuple[str, Path]], out_dir: Path, labels: str = "1.0", lock
         "costs": {name: {mode: _costs([r for r in rows[name] if r["mode"] == mode])
                          for mode in NAMES if mode in metas[name]["config"]["modes"]} for name in names},
         "readings": counts,
+        "search_differences": _search_differences(runs, metas),
         "scorings": results,
     }
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -442,6 +454,12 @@ def _markdown(out: dict) -> str:
         md += ["", f"> **Only {len(names)} of the {expected} models** that this set expects are here, so this isn't the planned average."]
     elif expected:
         md += ["", f"{len(names)} of the {expected} models that this set expects are here."]
+    if (differ := out["search_differences"]):
+        md += ["", "> **Search didn't always find the same passages**, although the documents and settings are the same. "
+               + ". ".join(
+                   f"{name}: {len({*d['from_first_model'], *d['after_a_restart']})} of {q['count']} questions "
+                   f"({len(d['from_first_model'])} other than for {names[0]}, {len(d['after_a_restart'])} changed after a restart)"
+                   for name, d in differ.items()) + ". The answers to them were partly written from other passages."]
     faults = sum(c["failed"].get("our own fault", 0) for by_mode in out["costs"].values() for c in by_mode.values())
     if faults:
         md += ["", f"> **{faults} answer{'s' if faults > 1 else ''} failed because of a fault in this program, not because of a "
@@ -529,6 +547,8 @@ def _markdown(out: dict) -> str:
            "", "## The runs", "",
            f"- Scored with {SCORER}, label version {out['scored_with']['labels']}, at commit `{out['scored_with']['commit']}`"]
     md += [f"- {name}: `{x['name']}`, digest `{x['digest']}`, commit `{x['commit']}`" for name, x in out["models"].items()]
+    if not out["search_differences"]:
+        md.append("- One search per question, repeated at every start, always found the same passages for every model")
     s = out["settings"]
     md += [f"- Every approach: window {s['num_ctx']:,}, replies up to {s['answer_tokens']:,} tokens, time limit "
            f"{s['agent_timeout_s']:g} s, thinking {'on' if s['think'] else 'off'}",

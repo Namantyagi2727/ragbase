@@ -368,15 +368,22 @@ def test_the_report_says_what_scored_it_and_how_many_models_are_missing(tmp_path
     assert "2 of the 2 models" in md and "**Only" not in md
 
 
-def test_runs_with_different_search_results_are_refused(tmp_path, questions):
+def test_different_search_results_are_reported_and_not_refused(tmp_path, questions):
     ids = questions(4)
     for name in "ab":
         make_run(tmp_path / name, ids, *outcome(4, 1, 0, both_right=1))
         (tmp_path / name / "fixed_retrieval.jsonl").write_text("".join(json.dumps(
             {"case_id": q, "texts": ["one" if name == "a" or q != "Q02" else "two"], "sources": ["alpha.txt"]}) + "\n" for q in ids))
-    fair_report.build([("a", tmp_path / "a")], tmp_path / "out")
-    with pytest.raises(ValueError, match="search found other passages .* Q02"):
-        fair_report.build([(n, tmp_path / n) for n in "ab"], tmp_path / "out")
+    path = tmp_path / "b/config.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"search_changes": [
+        {"at": "x", "case_ids": ["Q01"]}, {"at": "y", "case_ids": ["Q01", "Q03"]}]}))
+    one = fair_report.build([("a", tmp_path / "a")], tmp_path / "out")
+    assert one["search_differences"] == {} and "found the same passages" in (tmp_path / "out/fair_report.md").read_text()
+    both = fair_report.build([(n, tmp_path / n) for n in "ab"], tmp_path / "out")
+    assert both["search_differences"] == {"b": {"from_first_model": ["Q02"], "after_a_restart": ["Q01", "Q03"]}}
+    md = (tmp_path / "out/fair_report.md").read_text().split("## What each approach cost")[0]
+    assert "Search didn't always find the same passages" in md
+    assert "b: 3 of 4 questions (1 other than for a, 2 changed after a restart)" in md
 
 
 def test_the_report_names_the_search_settings_and_the_title_line(tmp_path, questions):
@@ -730,7 +737,8 @@ def test_words_that_only_a_rewrite_uses_are_listed(text):
 # --- commands and the published file ----------------------------------------
 
 @pytest.mark.parametrize("command,texts", [
-    ("run", ["--part locked --locked-file", "--label official", "standard,agentic,team,everything,no_documents", "--resume-reason"]),
+    ("run", ["--part locked --locked-file", "--label official", "standard,agentic,team,everything,no_documents", "--resume-reason",
+             "--accept-failures", "If it stops", "locked_runs.json", "Ollama version", "commit"]),
     ("fair-report", ["NAME=DIR", "NAME=FILE", '"mixed"', '"why"']),
     ("blind-export", ["NAME=DIR", '"right"']),
     ("blind-differences", ["without a name", '"why"']),

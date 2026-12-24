@@ -6,6 +6,10 @@ file is private until then. The set's manifest says which approaches run, how
 often, and with which settings. Every model also uses the versions of the first one.
 RUNS_FILE is a local record, ignored by git, of which models have started or
 finished a locked run.
+
+A locked run can't be repeated, so everything that can stop one has a way forward
+that needs no code change. `python -m evals run --help` lists them all. A new
+refusal or exception after the first saved answer belongs in that list.
 """
 
 from __future__ import annotations
@@ -60,10 +64,10 @@ def only_one(*paths: Path):
         yield
 
 
-def new_start(env: dict, resume_reason: Optional[str] = None) -> dict:
+def new_start(env: dict, resume_reason: Optional[str] = None, accept_failures: bool = False) -> dict:
     """One start of a run and the versions it uses. env: from runner.environment()."""
     return {"at": now(), "commit": env["git_commit"], "digest": env["model"]["digest"],
-            "ollama_version": env["ollama_version"], "resume_reason": resume_reason}
+            "ollama_version": env["ollama_version"], "resume_reason": resume_reason, "accept_failures": accept_failures}
 
 
 # What describes one run, not how its answers are made. The manifest has "modes" and "repeats" of their own.
@@ -157,7 +161,7 @@ def check(cfg, locked_file: str | Path | None, env: dict, resume_reason: Optiona
     if first:
         then = {**first["settings"], **first["starts"][0], "locked_sha256": first["locked_sha256"]}
         now = {**locked_settings(cfg), **new_start(env), "locked_sha256": questions.locked_sha256()}
-        ignore = {"at", "resume_reason"} | (set() if earlier else {"digest"})
+        ignore = {"at", "resume_reason", "accept_failures"} | (set() if earlier else {"digest"})
         changed = [name for name in now if name not in ignore and now[name] != then.get(name)]
         if changed:
             refuse(f"The first locked run on this set ({first['model']}) started with other settings or versions "
@@ -165,7 +169,7 @@ def check(cfg, locked_file: str | Path | None, env: dict, resume_reason: Optiona
     return cases
 
 
-def record_start(cfg, env: dict, resume_reason: Optional[str] = None) -> dict:
+def record_start(cfg, env: dict, resume_reason: Optional[str] = None, accept_failures: bool = False) -> dict:
     runs, model = _runs(), env["model"]
     entry = _find(runs, cfg.question_set, model)
     if entry is None:
@@ -174,7 +178,7 @@ def record_start(cfg, env: dict, resume_reason: Optional[str] = None) -> dict:
                  "out_dir": str(Path(cfg.out_dir).resolve()), "settings": locked_settings(cfg), "starts": [],
                  "completed": None}
         runs.append(entry)
-    entry["starts"].append(new_start(env, resume_reason if entry["starts"] else None))
+    entry["starts"].append(new_start(env, resume_reason if entry["starts"] else None, accept_failures))
     save_json(RUNS_FILE, runs)
     return entry
 

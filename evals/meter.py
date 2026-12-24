@@ -20,7 +20,7 @@ from llm.structured import clean_text
 # one symbol, a line break or a run of spaces.
 _PIECE_RE = re.compile(r"[A-Z]?[a-z]{1,6}|[A-Z]{1,3}|[ \t]{2,}|[^A-Za-z\s]|\n")
 _PROMPT_OVERHEAD = 64      # what a chat template adds around the messages
-MAX_FAILED_IN_A_ROW = 3    # answers that fail twice although the server works. Then something else is wrong
+MAX_FAILED_IN_A_ROW = 3    # different questions whose answers keep failing. Then something else is wrong
 _THINKING_RE = re.compile(r"</?think|<\|?channel", re.I)
 
 

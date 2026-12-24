@@ -16,7 +16,7 @@ from agent.team_prompts import Note
 from evals import compare, dataset, judge, report, runner
 from evals.__main__ import main as cli
 from evals.meter import MeteredModel, PromptTooLongError, estimate_tokens
-from llm.base import LLMResponseError, LLMResult, LLMTimeoutError, LLMUnavailableError
+from llm.base import LLMError, LLMResponseError, LLMResult, LLMTimeoutError, LLMUnavailableError
 from llm.ollama import OllamaChatModel
 from llm.structured import complete_structured, parse_model
 from tests.unit import eval_helpers as h
@@ -718,30 +718,64 @@ def test_an_answer_that_works_after_a_server_error_keeps_the_failed_attempt(lock
 
 def test_a_server_that_is_still_down_never_turns_into_a_wrong_answer(locked_file, tmp_path):
     cfg = h.config_for(tmp_path, modes=["standard"])
-    for _ in range(3):
-        with pytest.raises(LLMUnavailableError):
-            h.run(cfg, Broken(500, works_in_between=False))
-    assert [r["case_id"] for r in h.records(cfg)] == ["D1"]
+    server = Broken(500, works_in_between=False)                           # nobody restarts it
+    for _ in range(4):
+        with pytest.raises(LLMError):
+            h.run(cfg, server)
+    assert _ids(cfg) == ["D1"]
 
 
-def test_a_failed_reranker_stops_a_fair_run_and_the_app_keeps_its_fallback(locked_file, tmp_path, monkeypatch):
+def _reranker(monkeypatch, fails):
+    """fails(query, number of the call) says when it breaks."""
     calls = []
 
     class Reranker:
         def predict(self, pairs):
             calls.append(pairs)
-            if len(calls) > 5:
+            if fails(pairs[0][0], len(calls)):
                 raise RuntimeError("out of memory")
             return list(range(len(pairs)))
 
     monkeypatch.setattr(runner.r, "_get_cross_encoder", lambda name, **kw: Reranker())
-    for mode in ("standard", "agentic"):
-        calls.clear()
+    return calls
+
+
+def test_a_sick_reranker_stops_a_fair_run_and_the_app_keeps_its_fallback(locked_file, tmp_path, monkeypatch):
+    for mode in ("standard", "agentic", "team"):
+        calls = _reranker(monkeypatch, lambda query, n: n > 5)
         cfg = h.config_for(tmp_path, modes=[mode], reranking=True, out_dir=str(tmp_path / mode))
-        with pytest.raises(runner.r.RerankingError):
-            h.run(cfg)
-        assert [r["case_id"] for r in h.records(cfg)] == ["D1"]
+        for _ in range(3):                                                 # also when it is sick from the start
+            with pytest.raises(runner.RunStopped, match="RerankingError"):
+                h.run(cfg)
+        assert len(h.records(cfg)) <= 1 and calls
+        assert not any(r.get("error") for r in h.records(cfg))
     h.run(h.config_for(tmp_path, modes=["standard"], reranking=True, fair=False, out_dir=str(tmp_path / "app")))
+
+
+@pytest.mark.parametrize("mode", ["standard", "agentic", "team"])
+def test_a_question_that_breaks_the_search_never_blocks_the_run(locked_file, tmp_path, monkeypatch, mode):
+    _reranker(monkeypatch, lambda query, n: "version 2?" in query or query == "When does Alpha open?")
+    cfg = h.config_for(tmp_path, modes=[mode, "no_documents"], reranking=True)
+    assert _until_it_stays(cfg, h.Server, runner.RunStopped, accept_failures=mode == "team") is None
+    recs = [r for r in h.records(cfg) if r["mode"] == mode]
+    failed = [r for r in recs if r.get("error")]
+    assert len(recs) == 4 and [r["case_id"] for r in failed] == (["D1", "D2", "D3", "D4"] if mode == "team" else ["D2"])
+    assert all(runner.failure_kind(r) == "our own fault" and "RerankingError" in r["error"] for r in failed)
+    fixed = [json.loads(line) for line in (tmp_path / "run/fixed_retrieval.jsonl").read_text().splitlines()]
+    assert [(e["case_id"], e["texts"]) for e in fixed if e.get("error")] == [("D2", [])]
+
+
+def test_a_fault_after_the_answer_does_not_block_the_run(locked_file, tmp_path, monkeypatch):
+    """The second read of the documents isn't part of the answer."""
+    class Odd(h.Server):
+        def complete(self, messages, **kwargs):
+            if runner.REREAD_QUESTION in messages[-1]["content"] and len(messages) == 2:
+                raise ZeroDivisionError
+            return super().complete(messages, **kwargs)
+
+    cfg = h.config_for(tmp_path, modes=["everything"])
+    h.run(cfg, Odd())
+    assert [r["status"] for r in h.records(cfg)] == ["answered"] * 4
 
 
 def test_the_window_check_uses_the_passages_with_the_most_tokens(tmp_path):
@@ -822,40 +856,77 @@ def test_a_reply_that_is_not_ollamas_format_is_the_servers_failure_and_not_the_m
 
 
 class Hanging(h.Server):
-    """Doesn't answer in time: one question, or everything from then on."""
+    """Doesn't answer some prompts in time. After `wedged_by`, it answers nothing until it is restarted (a new Server)."""
 
-    def __init__(self, everything):
+    def __init__(self, question="version 2?", longer_than=None, wedges=False, busy_for=0):
         super().__init__()
-        self.everything, self.hangs, self.limits = everything, False, []
+        self.question, self.longer_than, self.wedges, self.busy_for = question, longer_than, wedges, busy_for
+        self.wedged = False
 
     def complete(self, messages, **kwargs):
-        self.limits.append(kwargs.get("timeout_s"))
-        if self.hangs and self.everything or "version 2?" in messages[-1]["content"]:
-            self.hangs = True
+        asked = self.question in messages[-1]["content"]
+        too_long = self.longer_than is not None and estimate_tokens(messages) > self.longer_than
+        busy, self.busy_for = self.wedged and self.busy_for > 0, self.busy_for - self.wedged
+        if asked or too_long or busy or (self.wedged and self.wedges):
+            self.wedged = True
             self.prompts.append(messages)
             raise LLMTimeoutError("Ollama did not respond within 600s")
         return super().complete(messages, **kwargs)
 
 
+def _ids(cfg):
+    return [r["case_id"] for r in h.records(cfg)]
+
+
 @pytest.mark.parametrize("mode", ["standard", "agentic", "team"])
-def test_a_timeout_only_counts_if_the_server_still_answers_a_short_prompt(locked_file, tmp_path, mode):
+def test_a_server_that_hangs_on_long_prompts_never_saves_a_timeout(locked_file, tmp_path, mode):
     cfg = h.config_for(tmp_path, modes=[mode])
-    for _ in range(3):                                                     # a hanging server never becomes a wrong answer
-        with pytest.raises(LLMUnavailableError, match="D2 .*didn't answer a short test prompt either"):
-            h.run(cfg, Hanging(everything=True))
-        assert [r["case_id"] for r in h.records(cfg)] == ["D1"]
-    server = Hanging(everything=False)
+    for _ in range(4):
+        server = Hanging(longer_than=300)                                  # the short warm-up works
+        with pytest.raises(LLMUnavailableError, match="D1 .*restart it"):
+            h.run(cfg, server)
+        assert not h.records(cfg)
+    asked = [p for p in server.prompts if "Alpha" in p[-1]["content"]]
+    assert not asked                                                       # it was tested before D1 was asked again
+    h.run(cfg)
+    assert _ids(cfg) == ["D1", "D2", "D3", "D4"] and not any(r.get("error") for r in h.records(cfg))
+
+
+def test_a_real_timeout_is_saved_when_a_neutral_prompt_of_the_same_length_works(locked_file, tmp_path):
+    cfg = h.config_for(tmp_path, modes=["standard"])
+    server = Hanging()
     h.run(cfg, server)
     recs = {r["case_id"]: r for r in h.records(cfg)}
-    assert len(recs) == 4 and [q for q, r in recs.items() if "LLMTimeoutError" in json.dumps(r["calls"])] == ["D2"]
-    assert len(recs["D2"]["failed_attempts"]) == 3 and runner.PROBE_TIMEOUT_S in server.limits
-    if mode != "team":                                                     # the team's researchers can fail one by one
-        assert recs["D2"]["error"] and runner.failure_kind(recs["D2"]) == "timeout"
+    assert len(recs) == 4 and [q for q, r in recs.items() if runner.failure_kind(r) == "timeout"] == ["D2"]
+    failed = next(i for i, p in enumerate(server.prompts) if "version 2?" in p[-1]["content"])
+    lengths = [estimate_tokens(p) for p in server.prompts[failed:failed + 2]]
+    assert 0.9 * lengths[0] <= lengths[1] <= 1.1 * lengths[0]
+
+
+@pytest.mark.parametrize("mode", ["standard", "agentic", "team"])
+def test_a_question_that_wedges_the_server_never_blocks_the_run(locked_file, tmp_path, mode):
+    cfg = h.config_for(tmp_path, modes=[mode])
+    starts = 0
+    while len(_ids(cfg) if (tmp_path / "run/records.jsonl").exists() else []) < 4:
+        starts += 1
+        assert starts < 6
+        try:
+            h.run(cfg, Hanging(wedges=True))                               # every start comes with a restarted server
+        except LLMUnavailableError:
+            pass
+    recs = {r["case_id"]: r for r in h.records(cfg)}
+    assert [q for q, r in recs.items() if "LLMTimeoutError" in json.dumps(r["calls"])] == ["D2"] and recs["D2"]["failed_attempts"]
+
+
+def test_a_server_still_busy_with_the_abandoned_request_is_not_sick(locked_file, tmp_path):
+    cfg = h.config_for(tmp_path, modes=["standard"])
+    h.run(cfg, Hanging(busy_for=2))
+    assert len(h.records(cfg)) == 4 and runner.failure_kind(h.records(cfg)[1]) == "timeout"
 
 
 def test_every_line_of_progress_counts_errors_and_timeouts(locked_file, tmp_path):
     lines = []
-    h.run(h.config_for(tmp_path, modes=["standard"]), Hanging(everything=False), progress=lines.append)
+    h.run(h.config_for(tmp_path, modes=["standard"]), Hanging(), progress=lines.append)
     assert "D1" in lines[0] and "0 errors, 0 timeouts so far" in lines[0]
     assert "D2 timeout" in lines[1] and all("0 errors, 1 timeouts so far" in x for x in lines[1:])
     cfg = h.config_for(tmp_path, modes=["standard", "no_documents"])
@@ -901,14 +972,59 @@ def test_only_the_same_message_counts_as_the_same_failure(locked_file, tmp_path)
         assert len(h.records(cfg)) == saved
 
 
-def test_several_answers_in_a_row_that_fail_this_way_stop_the_run_for_good(locked_file, tmp_path):
+def test_a_question_that_kills_the_server_never_blocks_the_run(locked_file, tmp_path):
+    """The server is gone after it, so only a test before asking again can show that it worked."""
     cfg = h.config_for(tmp_path, modes=["standard"])
-    for _ in range(12):
-        with pytest.raises(LLMUnavailableError) as e:
-            h.run(cfg, Broken(500, question="Question:"))
-    assert len(h.records(cfg)) == runner.MAX_FAILED_IN_A_ROW - 1 and "in a row" in str(e.value)
-    h.run(cfg)                                                             # once the cause is gone, it goes on
-    assert len(h.records(cfg)) == 4
+    for _ in range(3):
+        try:
+            h.run(cfg, Broken(500, works_in_between=False))
+        except LLMUnavailableError:
+            pass
+    assert _ids(cfg)[:2] == ["D1", "D2"] and runner.failure_kind(h.records(cfg)[1]) == "server"
+    h.run(cfg)
+    assert len(h.records(cfg)) == 4 and sum(bool(r.get("error")) for r in h.records(cfg)) == 1
+
+
+def test_a_failure_with_another_message_every_time_does_not_block_the_run_either(locked_file, tmp_path):
+    cfg = h.config_for(tmp_path, modes=["standard"], case_ids=["D2"])
+    for said in ("runner alpha", "runner beta", "runner gamma"):
+        try:
+            h.run(cfg, Broken(500, said=said))
+        except LLMUnavailableError:
+            assert said != "runner gamma"
+    assert len(h.records(cfg)) == 1
+
+
+def _until_it_stays(cfg, server, exception=LLMUnavailableError, starts=20, **kwargs):
+    """Start again and again. Returns the last message, or None if the run finished."""
+    message = None
+    for _ in range(starts):
+        try:
+            h.run(cfg, server(), **kwargs)
+            return None
+        except exception as e:
+            message = str(e)
+    return message
+
+
+def test_one_bad_question_that_fails_in_every_approach_is_one_problem(locked_file, tmp_path):
+    cfg = h.config_for(tmp_path, modes=[*FOUR, "no_documents"])
+    assert _until_it_stays(cfg, lambda: Broken(500)) is None               # D2 fails five times in a row
+    recs = h.records(cfg)
+    assert len(recs) == 20 and {r["case_id"] for r in recs if r.get("error")} == {"D2"}
+
+
+def test_three_different_questions_in_a_row_stop_the_run_until_someone_accepts_them(locked_file, tmp_path):
+    # The bare question still works, so what fails is everything with documents.
+    cfg = h.config_for(tmp_path, modes=["standard", "agentic", "no_documents"])
+    broken = lambda: Broken(500, question="Question:")                     # noqa: E731
+    message = _until_it_stays(cfg, broken)
+    assert "3 different questions in a row" in message and "--accept-failures" in message
+    assert {r["case_id"] for r in h.records(cfg) if r.get("error")} == {"D1", "D2"}
+    assert _until_it_stays(cfg, broken, accept_failures=True) is None      # a way forward if the cause can't be removed
+    assert len(h.records(cfg)) == 12
+    starts = json.loads((tmp_path / "run/config.json").read_text())["starts"]
+    assert starts[-1]["accept_failures"] and not starts[0].get("accept_failures")
 
 
 def test_half_an_emoji_in_a_reply_changes_nothing_else(locked_file, tmp_path):
@@ -991,17 +1107,20 @@ def test_failures_are_told_apart(rec, kind):
     assert runner.failure_kind(rec) == kind
 
 
-def test_a_resume_that_finds_other_passages_is_refused(locked_file, tmp_path):
-    cfg = _interrupted(tmp_path)
+def test_a_resume_that_finds_other_passages_records_it_and_goes_on(locked_file, tmp_path):
+    cfg = _interrupted(tmp_path)                                           # D1 is saved, D2 to D4 are not
     path = tmp_path / "run/fixed_retrieval.jsonl"
-    before = path.read_text()
-    changed = before.replace("The Alpha depot", "Another depot", 1)
-    path.write_text(changed)
-    with pytest.raises(ValueError, match="other passages .*D1"):
-        h.run(cfg)
-    assert path.read_text() == changed
-    path.write_text(before)
+    entries = [json.loads(line) for line in path.read_text().splitlines()]
+    for e in entries[:2]:
+        e["texts"][0] = "Another depot opens at 8."
+    first = "".join(json.dumps(e) + "\n" for e in entries)
+    path.write_text(first)
     h.run(cfg)
+    assert len(h.records(cfg)) == 4 and path.read_text() == first          # what the first answers were made from stays
+    change, = json.loads((tmp_path / "run/config.json").read_text())["search_changes"]
+    assert change["case_ids"] == ["D2"] and change["at"]                   # D1 needed no search any more
+    later, = [json.loads(line) for line in (tmp_path / "run/fixed_retrieval_changes.jsonl").read_text().splitlines()]
+    assert later["case_id"] == "D2" and later["texts"] != entries[1]["texts"]
 
 
 # --- the slice --------------------------------------------------------------
@@ -1084,3 +1203,11 @@ def test_the_team_appears_in_the_reports_of_runs_that_have_it(locked_file, tmp_p
     assert "## Team vs the others" in (tmp_path / "cmp/comparison.md").read_text()
     old = compare.build([("a", tmp_path / "without")], tmp_path / "cmp2", "1.0")
     assert "team_comparisons" not in old and "team" not in (tmp_path / "cmp2/comparison.md").read_text().split("## Summary")[1].lower()
+
+
+def test_the_commit_of_a_fair_run_does_not_get_longer_as_the_repository_grows(locked_file, tmp_path, monkeypatch):
+    asked = []
+    monkeypatch.setattr(runner, "_git", lambda *a: asked.append(a) or "")
+    runner.environment(h.config_for(tmp_path))
+    runner.environment(runner.EvalConfig(out_dir="x"))
+    assert [a for a in asked if a[0] == "rev-parse"] == [("rev-parse", "--short=12", "HEAD"), ("rev-parse", "--short", "HEAD")]

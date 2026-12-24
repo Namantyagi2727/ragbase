@@ -53,6 +53,7 @@ def make_set(tmp_path, monkeypatch):
     monkeypatch.setattr(dataset, "SETS_DIR", tmp_path / "sets")
     monkeypatch.setattr(lock, "RUNS_FILE", tmp_path / "locked_runs.json")
     monkeypatch.setattr(lock, "_git", lambda *a: "" if a[0] == "status" else "abc1234")
+    monkeypatch.setattr(runner, "PAUSE_S", 0, raising=False)
     monkeypatch.setattr(runner, "_installed_models", lambda timeout=3: [{"name": "tiny:latest", "digest": "d" * 64}])
     monkeypatch.setattr(runner.httpx, "get", lambda *a, **k: httpx.Response(200, json={"version": "test"}))
     return locked_file
