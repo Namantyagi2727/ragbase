@@ -1,8 +1,11 @@
 """The two readings of the published answers cover every answer and give the published figures."""
 
 import json
+from pathlib import Path
 
 from evals import readings as rd
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def _load(path):
@@ -32,3 +35,41 @@ def test_published_figures(monkeypatch):
                    ("reading_1", True, 99, 113, 1, 5, 0.2188), ("reading_2", True, 105, 116, 1, 5, 0.2188),
                    ("reading_1", False, 89, 107, 0, 8, 0.0078), ("reading_2", False, 91, 108, 0, 7, 0.0156)]
 
+
+
+def test_the_tables_in_the_docs_match_the_published_files():
+    names = {"keywords": "Keyword check", "reading_1": "First reading", "reading_2": "Second reading"}
+    contradictions = {None: "not detected", True: "count as right", False: "count as wrong"}
+    rows = [f"| {names[s['scored_by']]} | {contradictions[s['mixed_counts']]} "
+            f"| {s['right']['agentic']}/{s['answers']} | {s['right']['standard']}/{s['answers']} "
+            f"| {100 * s['difference']:+.1f} ({100 * s['low']:+.1f} to {100 * s['high']:+.1f}) "
+            f"| {len(s['only_approach'])} / {len(s['only_against'])} | {s['p']:.3f} |" for s in rd.summary()]
+    for doc in ("README.md", "docs/EVALUATION.md"):
+        assert "\n".join(rows) in (ROOT / doc).read_text(), doc
+
+
+def test_the_category_table_matches_the_published_files():
+    saved, readings = _load(rd.ANSWERS), _load(rd.READINGS)
+    category = {a["case_id"]: a["category"] for a in saved["answers"]}
+    text = (ROOT / "docs/EVALUATION.md").read_text()
+
+    def right(rows, name, mode):
+        return sum(r["correct"] for r in rows if r["mode"] == mode and category[r["case_id"]] == name)
+
+    for name in set(category.values()):
+        cells = []
+        for mode in ("standard", "agentic"):
+            cells.append(str(right(rd.keyword_rows(saved, readings["modes"]), name, mode)))
+            cells += [f"{right(rd.reading_rows(readings, r, False), name, mode)} "
+                      f"({right(rd.reading_rows(readings, r, True), name, mode)})" for r in rd.READING_IDS]
+        label = {"two_step": "Two-step", "multi_document": "Multi-document"}.get(name, name.replace("_", " ").capitalize())
+        answers = 3 * list(category.values()).count(name)
+        assert f"| {label} ({answers}) | {' | '.join(cells)} |" in text, name
+
+
+def test_the_eight_wrong_answers_the_keyword_check_passed():
+    passed = {(a["case_id"], a["mode"], a["repeat"]): a["correct"] for a in _load(rd.ANSWERS)["answers"]}
+    for reading in rd.READING_IDS:
+        wrong = sorted((a["case_id"], r["mode"]) for a in _load(rd.READINGS)["answers"] for r in a["runs"]
+                       if a[reading]["mark"] == "wrong" and passed[a["case_id"], r["mode"], r["repeat"]])
+        assert wrong == [("C04", "agentic")] * 3 + [("FP03", "agentic")] * 2 + [("V03", "agentic")] * 3

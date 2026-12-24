@@ -27,6 +27,10 @@ Agentic RAG used the updated hybrid retriever and fixed seeds.
 - **Correctness (keyword proxy):** required facts present and known-wrong
   statements absent, checked against human-reviewed reference facts. A proxy,
   not semantic truth.
+- **Two readings:** a language model read every Standard and Agentic answer
+  against the source documents, twice, without seeing which approach wrote it
+  or how it was scored. It can be wrong too, and no person has marked all the
+  answers. The original code's answers were not read.
 - **Abstention:** declining unanswerable questions, and not declining answerable ones.
 - **Citations:** whether cited IDs exist, and whether the cited passages
   contain the expected evidence from the expected document — measured separately.
@@ -41,10 +45,16 @@ Agentic RAG used the updated hybrid retriever and fixed seeds.
 
 ### What was found
 
-- Under the tested configuration, there was **no clear difference in correct
-  answers** between Standard and Agentic RAG.
-- The difference was cost: the agent made several times the model calls and
-  its median wait was about twice as long.
+- On these questions the agent got **fewer answers right** than the single
+  search (Standard RAG). The keyword check and both readings point the same way.
+- How clear the gap is depends on how answers that contradict themselves are
+  counted. It is clear in both readings if they count as wrong, and not clear
+  if they count as right.
+- The keyword check passed some agent answers that both readings mark as
+  wrong. For example, the agent said that two policies disagree about receipts
+  when they agree.
+- The agent also cost more: it made several times the model calls and its
+  median wait was about twice as long.
 - The benchmark exposed two genuine agent defects — comparison questions
   searched documents in alphabetical order, and partly hedged answers were
   treated as refusals — which were fixed and re-measured in separately
@@ -54,11 +64,12 @@ Agentic RAG used the updated hybrid retriever and fixed seeds.
 
 ### Limitations
 
-- Multi-document synthesis and two-step questions remain weak in both modes.
+- Multi-document questions remain weak in both modes.
 - The claim verifier rejects some supported claims and accepts some incorrect ones.
 - The tabular feature answered most, not all, functional cases; no security
   violation was observed.
-- The keyword proxy and the LLM judge are both fallible.
+- The keyword proxy, the LLM judge and the two readings can all be wrong.
+- The agent was fixed on these same questions, so they are not a fresh test of it.
 - One small model, one machine, 42 questions: results are specific to this
   benchmark and are not a general accuracy or reliability guarantee.
 
