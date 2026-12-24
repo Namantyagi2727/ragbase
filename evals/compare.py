@@ -60,9 +60,10 @@ def _grounding(rows: list[dict]) -> dict:
 
 
 def build(runs: list[tuple[str, Path]], out_dir: Path, labels: str = "1.3",
-          scoring: str = m.SCORING_VERSION, locked_file: str | None = None) -> dict:
+          scoring: str | None = None, locked_file: str | None = None) -> dict:
     names = [n for n, _ in runs]
     loaded = {n: load_rows(Path(d), labels, scoring=scoring, locked_file=locked_file) for n, d in runs}
+    scoring = loaded[names[0]][0]["scoring"]["scoring_version"]
     configs = [loaded[n][0]["config"] for n in names]
     sets = {(c.get("question_set", "small"), c.get("part", "dev")) for c in configs}
     if len(sets) > 1:

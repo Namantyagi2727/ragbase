@@ -25,6 +25,7 @@ import statistics
 from collections import Counter, defaultdict
 from typing import Iterable
 
+from answer_rules import ANSWER_LINE_RE, ANSWER_LINE_WORDS
 from citations import CITE_RE, is_absence_statement, is_abstention, is_full_abstention
 from evals.dataset import Case, normalize
 
@@ -39,6 +40,12 @@ from evals.dataset import Case, normalize
 #        and every score has a reason. See score_answer_line.
 SCORING_VERSION = "1.2"
 SCORING_VERSIONS = ("1.1", "1.2", "2.0")
+
+
+def default_scoring(question_set: str) -> str:
+    """The small set keeps the scoring of its published results. Every other set asks for an answer line."""
+    return SCORING_VERSION if question_set == "small" else "2.0"
+
 
 NEGATION_CUE = re.compile(
     r"\b(not|no|never|cannot|can't|isn't|aren't|doesn't|don't|didn't|won't|wasn't|weren't|"
@@ -193,9 +200,6 @@ def citation_relevance(case: Case, cited: list[Item]) -> dict:
 # Scoring 2.0: only the "Answer: ..." line counts
 # ---------------------------------------------------------------------------
 
-ANSWER_LINE_WORDS = 40
-_ANSWER_LINE_RE = re.compile(r"^[\s*_#-]*(?:final )?answer[\s*_]*:[\s*_]*(\S.*)$", re.I)
-
 # Reasons that start with this count as wrong. If an answer has no other reason, a person should look at it.
 UNCLEAR = "unclear"
 
@@ -265,7 +269,7 @@ def answer_line(answer: str) -> tuple[str, bool, bool]:
     Citations and the agent's own verification notes (">" lines) are left out.
     """
     lines = [CITE_RE.sub("", x).replace("*", "") for x in answer.splitlines() if not x.lstrip().startswith(">")]
-    found = [match[1] for match in map(_ANSWER_LINE_RE.match, lines) if match]
+    found = [match[1] for match in map(ANSWER_LINE_RE.match, lines) if match]
     if not found:
         return "\n".join(lines).strip(), True, False
     words = found[-1].split()

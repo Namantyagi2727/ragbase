@@ -21,7 +21,8 @@ MODES = ["original", "standard", "agentic", "everything", "no_documents"]
 COMPARISONS = [("agentic", "standard"), ("standard", "original"), ("agentic", "everything"),
                ("everything", "standard")]
 # Reported only for runs that recorded them (every run since December 2026).
-MEASURES = [("does_not_fit", "Doesn't fit the window (not scored)"), ("prompt_may_be_cut", "Prompt may have been cut"),
+MEASURES = [("answer_line_missing_rate", "Answer line missing"), ("answer_line_too_long_rate", "Answer line too long"),
+            ("score_unclear_rate", "Score to check by hand"), ("does_not_fit", "Doesn't fit the window (not scored)"), ("prompt_may_be_cut", "Prompt may have been cut"),
             ("hit_answer_limit", "Reply stopped at the answer limit"), ("thinking_found", "Thinking found"),
             ("over_app_time_limit", "Took longer than the app allows"), ("search_p50_s", "Searching p50 (s)"),
             ("model_p50_s", "Model p50 (s)"), ("first_read_p50_s", "First read of the documents p50 (s)"),
@@ -46,16 +47,18 @@ def run_cases(meta: dict, labels: str = "1.0", include_proposed: bool = False,
 
 
 def load_rows(run_dir: Path, labels: str = "1.0", include_proposed: bool = False,
-              original_from: Path | None = None, scoring: str = m.SCORING_VERSION,
+              original_from: Path | None = None, scoring: str | None = None,
               locked_file: str | Path | None = None) -> tuple[dict, list[dict]]:
     """Score a run's records. Reads only; nothing in run_dir is modified.
 
     original_from: take the original-mode records from another run (e.g. the
     pre-fix baseline, when the original code and its conditions are unchanged).
+    scoring: None means the version that belongs to the run's question set.
     A "does_not_fit" record is neither right nor wrong, so all its scores are None.
     """
     meta = json.loads((run_dir / "config.json").read_text())
     cases = run_cases(meta, labels, include_proposed, locked_file)
+    scoring = scoring or m.default_scoring(meta["config"].get("question_set", "small"))
     k = meta["config"]["top_k"]
     sources = [(run_dir, lambda rec: original_from is None or rec["mode"] != "original")]
     if original_from is not None:
@@ -119,7 +122,7 @@ def _measures(rows: list[dict], unfit: int) -> dict:
 
 
 def build(run_dir: Path, out_dir: Path | None = None, labels: str = "1.0", include_proposed: bool = False,
-          original_from: Path | None = None, scoring: str = m.SCORING_VERSION,
+          original_from: Path | None = None, scoring: str | None = None,
           locked_file: str | Path | None = None) -> dict:
     """Score run_dir and write the report to out_dir (default: run_dir itself)."""
     meta, rows = load_rows(run_dir, labels, include_proposed, original_from, scoring, locked_file)
@@ -174,7 +177,8 @@ def _write(run_dir: Path, out: dict, rows: list[dict], modes: list[str], categor
             "route", "planner_fallback", "status", "revision_count", "llm_calls", "retrieval_calls", "prompt_tokens",
             "completion_tokens", "latency_s", "seed", "error"]
     measured = ["position", "search_s", "model_s", "calls", "reread", "prompt_may_be_cut", "thinking_found",
-                "over_app_time_limit", "estimated_tokens", "window", "answer_room"]
+                "over_app_time_limit", "estimated_tokens", "window", "answer_room",
+                "score_reason", "scored_text", "answer_line_missing", "answer_line_too_long", "score_unclear"]
     measures = [(k, label) for k, label in MEASURES
                 if any(out["summary"][mo].get(k) is not None for mo in modes)]
     with open(run_dir / "scored_rows.jsonl", "w") as f:
@@ -233,6 +237,7 @@ def _write(run_dir: Path, out: dict, rows: list[dict], modes: list[str], categor
         "|---|" + "---|" * len(modes)]
     for c in categories:
         md.append(f"| {c} | " + " | ".join(_fmt(out["by_category"][c][mo]) for mo in modes) + " |")
+    md += _score_reasons(rows, modes)
     if "does_not_fit" in meta:
         d = meta["does_not_fit"]
         md += ["", f"**Doesn't fit:** {d['answers']} time(s), all the documents and the question were too long for one prompt: "
@@ -277,6 +282,20 @@ def _write(run_dir: Path, out: dict, rows: list[dict], modes: list[str], categor
            "citations, so citation metrics do not apply to it.",
            ""]
     (run_dir / "report.md").write_text("\n".join(md))
+
+
+def _score_reasons(rows: list[dict], modes: list[str]) -> list[str]:
+    """Why answers were scored wrong. Only scoring 2.0 gives reasons."""
+    if not any(r.get("score_reason") for r in rows):
+        return []
+    md = ["", "First reason for each wrong answer. Those to check by hand have only \"unclear\" reasons.", "",
+          "| Mode | Reasons | To check by hand |", "|---|---|---|"]
+    for mo in modes:
+        wrong = [r for r in rows if r["mode"] == mo and r.get("score_reason") not in (None, "right")]
+        reasons = Counter(r["score_reason"].split(":")[0] for r in wrong)
+        check = [f"{r['case_id']} (repeat {r['repeat']})" for r in wrong if r["score_unclear"]]
+        md.append(f"| {mo} | {', '.join(f'{k} {v}' for k, v in reasons.most_common()) or '—'} | {', '.join(check) or '—'} |")
+    return md
 
 
 def _conditions(cfg: dict) -> list[str]:

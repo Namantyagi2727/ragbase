@@ -1,0 +1,321 @@
+"""The fair test's report, on made-up records whose right conclusion is known beforehand."""
+
+import json
+import random
+from dataclasses import asdict
+from itertools import product
+
+import pytest
+
+from evals import blind, fair_report
+from evals.__main__ import main as cli
+from evals.metrics import paired_comparison
+from evals.runner import EvalConfig
+from scripts.export_benchmark_results import export
+from tests.unit import eval_helpers as h
+
+RIGHT = "The Alpha depot opens at 7 [1].\n\nAnswer: At 7 in the morning."
+WRONG = "The Alpha depot opens at 9 [2].\n\nAnswer: At 9 in the morning."
+
+
+@pytest.fixture
+def questions(tmp_path, monkeypatch):
+    """Replace the made-up set's questions with as many as a test needs."""
+    h.make_set(tmp_path, monkeypatch)
+
+    def write(count):
+        cases = [h.case(f"Q{i:02}", f"When does Alpha open, version {i}?",
+                        category=("two_step", "direct_factual")[i % 2]) for i in range(count)]
+        (tmp_path / "sets/large/cases.jsonl").write_text("".join(json.dumps(c) + "\n" for c in cases))
+        return [c["id"] for c in cases]
+
+    return write
+
+
+def make_run(folder, ids, agent, search, repeats=1, change=None, extra_modes=(), **config):
+    """A saved run. agent and search say whether each question was answered right."""
+    folder.mkdir()
+    cfg = EvalConfig(out_dir=str(folder), question_set="large", modes=["standard", "agentic", *extra_modes],
+                     repeats=repeats, generator_model=folder.name, **config)
+    (folder / "config.json").write_text(json.dumps({
+        "config": asdict(cfg), "cases": ids, "app_time_limit_s": 180.0, "dataset_review_status": ["approved"],
+        "environment": {"model": {"name": folder.name, "digest": folder.name}, "git_commit": "abc", "corpus_checksum": "c",
+                        "backend": "ollama",                         "timestamp": "2026-12-24T00:00:00", "ollama_version": "1", "corpus_version": "1"}}))
+    (folder / "fixed_retrieval.jsonl").write_text("")
+    with open(folder / "records.jsonl", "w") as f:
+        for n, (i, q), mode in product(range(1, repeats + 1), enumerate(ids), cfg.modes):
+            ok = {"agentic": agent, "standard": search}.get(mode, [False] * len(ids))[i]
+            rec = {"mode": mode, "case_id": q, "repeat": n, "category": ("two_step", "direct_factual")[i % 2], "answer": RIGHT if ok else WRONG,
+                   "status": "answered", "latency_s": 4.0 if mode == "agentic" else 1.0, "llm_calls": 3 if mode == "agentic" else 1,
+                   "retrieval_calls": 1, "prompt_tokens": 100, "completion_tokens": 20, "calls": [], "evidence": [],
+                   "cited_ids": [], "over_app_time_limit": False, "prompt_may_be_cut": False, "thinking_found": False}
+            if mode == "agentic":
+                rec["route"] = "simple" if i % 4 == 0 else "complex"
+            f.write(json.dumps(change(rec) if change else rec) + "\n")
+    return folder
+
+
+def outcome(count, wins, losses, both_right=10):
+    """(agent, search) with this many questions that only the agent, or only the search, got right."""
+    agent = [True] * wins + [False] * losses + [True] * both_right
+    search = [False] * wins + [True] * losses + [True] * both_right
+    return [x + [False] * (count - len(x)) for x in (agent, search)]
+
+
+def one_model(tmp_path, questions, count, wins, losses, **kw):
+    make_run(tmp_path / "m", questions(count), *outcome(count, wins, losses, **kw))
+    return fair_report.build([("m", tmp_path / "m")], tmp_path / "out")
+
+
+# --- statistics -------------------------------------------------------------
+
+def test_the_exact_test_matches_the_usual_one_and_a_full_count():
+    for wins, losses in ((4, 0), (6, 0), (12, 3), (0, 0), (5, 5)):
+        rows = [{"case_id": f"{side}{i}", "category": "", "mode": mode, "keyword_correct": (mode == "a") == (side == "w")}
+                for side, n in (("w", wins), ("l", losses)) for i in range(n) for mode in "ab"]
+        usual = paired_comparison(rows, "a", "b")["sign_test_p"] if rows else None
+        assert fair_report.exact_p([1] * wins + [-1] * losses + [0] * 9) == pytest.approx(usual or 1.0, abs=1e-4)
+    units = [3, -1, 2, 2, 0, -3, 1, 1]                                # averages over three models
+    signs = [sum(s * u for s, u in zip(way, units, strict=True)) for way in product((1, -1), repeat=len(units))]
+    assert fair_report.exact_p(units) == sum(abs(t) >= abs(sum(units)) for t in signs) / len(signs)
+
+
+def test_the_range_matches_a_separate_calculation():
+    units, rng = [1] * 14 + [-1] * 6 + [0] * 60, random.Random(5)
+    means = sorted(sum(rng.choices(units, k=80)) / 80 for _ in range(20_000))
+    for level in (0.05, 0.05 / 3):
+        low, high = fair_report.difference_range(units, 1, level)
+        assert low == pytest.approx(means[int(20_000 * level / 2)], abs=0.0126)
+        assert high == pytest.approx(means[int(20_000 * (1 - level / 2))], abs=0.0126)
+
+
+# --- conclusions ------------------------------------------------------------
+
+@pytest.mark.parametrize("wins,losses,conclusion", [
+    (8, 8, "not shown"),                         # no difference, but a gain of 10 points is still possible
+    (0, 0, "not worth it"),                      # no difference on any of 80 questions
+    (4, 0, "not shown"),                         # the range leaves out zero, but the exact test doesn't agree
+    (20, 2, "clear gain"),
+    (2, 20, "clear loss, not worth it"),
+    (7, 0, "clear gain"),                        # clear, but small, and more than 10 points is still possible
+])
+def test_the_conclusion_follows_the_rules(tmp_path, questions, wins, losses, conclusion):
+    out = one_model(tmp_path, questions, 80, wins, losses)
+    result = out["scorings"]["scoring 2.0"]["average"]
+    assert out["conclusion"] == result["conclusion"] == conclusion
+    assert result["difference"] == pytest.approx((wins - losses) / 80)
+    assert (len(result["wins"]), len(result["losses"])) == (wins, losses)
+    md = (tmp_path / "out/fair_report.md").read_text()
+    assert f"**{conclusion[0].upper()}{conclusion[1:]}.**" in md and "equal" not in md.lower()
+
+
+def test_four_wins_to_none_is_not_clear_although_the_range_leaves_out_zero(tmp_path, questions):
+    result = one_model(tmp_path, questions, 80, 4, 0)["scorings"]["scoring 2.0"]["average"]
+    assert result["low"] > 0 and result["exact_test_p"] == 0.125
+
+
+def test_a_few_questions_without_a_difference_show_nothing(tmp_path, questions):
+    assert one_model(tmp_path, questions, 20, 0, 0)["conclusion"] == "not shown"
+
+
+def test_three_models_need_a_wider_range_each_and_share_the_average(tmp_path, questions):
+    ids = questions(80)
+    for name, (wins, losses) in {"a": (7, 0), "b": (6, 0), "c": (0, 0)}.items():
+        make_run(tmp_path / name, ids, *outcome(80, wins, losses))
+    out = fair_report.build([(n, tmp_path / n) for n in "abc"], tmp_path / "out")
+    s = out["scorings"]["scoring 2.0"]
+    assert s["average"]["difference"] == pytest.approx(13 / 240) and s["average"]["range"] == "95%"
+    assert {r["range"] for r in s["models"].values()} == {"98.3%"}
+    assert s["models"]["a"]["conclusion"].startswith("clear gain")                 # p = 0.016, below 0.05 / 3
+    assert s["models"]["b"]["exact_test_p"] == 0.03125 and "clear" not in s["models"]["b"]["conclusion"]
+    # The three models agree on the same questions, so there are 7 questions of evidence, not 13.
+    assert len(s["average"]["wins"]) == 7 and s["average"]["exact_test_p"] == pytest.approx(2 / 2 ** 7)
+
+
+def test_repeats_count_as_a_share_of_each_question(tmp_path, questions):
+    ids = questions(40)
+
+    def one_of_three(rec):                       # the agent is right once in three tries on the first question
+        return {**rec, "answer": RIGHT} if (rec["mode"], rec["case_id"], rec["repeat"]) == ("agentic", "Q00", 2) else rec
+
+    make_run(tmp_path / "m", ids, *outcome(40, 0, 0, both_right=0), repeats=3, change=one_of_three)
+    result = fair_report.build([("m", tmp_path / "m")], tmp_path / "out")["scorings"]["scoring 2.0"]["average"]
+    assert result["difference"] == pytest.approx(1 / 120) and result["wins"] == ["Q00"]
+
+
+# --- what is reported -------------------------------------------------------
+
+def test_costs_and_problems_are_counted_per_approach(tmp_path, questions):
+    def change(rec):
+        if rec["mode"] == "everything":
+            return {k: rec[k] for k in ("mode", "case_id", "repeat", "category")} | {
+                "status": "does_not_fit", "estimated_tokens": 98_000, "window": 8192, "answer_room": 1024, "llm_calls": 0,
+                "retrieval_calls": 0, "calls": [], "over_app_time_limit": False, "prompt_may_be_cut": False,
+                "thinking_found": False}
+        if rec["mode"] == "standard":
+            i = int(rec["case_id"][1:])
+            rec |= {0: {"answer": "It opens at 7."}, 1: {"answer": "Answer: At 7 " + "word " * 50},
+                    2: {"error": "LLMTimeoutError: slow", "answer": ""}, 3: {"latency_s": 200.0, "over_app_time_limit": True}
+                    }.get(i, {})
+        return rec
+
+    make_run(tmp_path / "m", questions(40), *outcome(40, 0, 0, both_right=40), change=change,
+             extra_modes=["everything", "no_documents"])
+    out = fair_report.build([("m", tmp_path / "m")], tmp_path / "out")
+    search, agent = out["costs"]["m"]["standard"], out["costs"]["m"]["agentic"]
+    assert (search["line_missing"], search["line_too_long"], search["errors"], search["over_time_limit"]) == (1, 1, 1, 1)
+    assert (search["median_s"], search["p95_s"], search["simple_route"], search["right"]) == (1.0, 1.0, None, 39)
+    assert (agent["median_s"], agent["model_calls"], agent["simple_route"], agent["answers"]) == (4.0, 3, 10, 40)
+    assert search["wrong_because"] == {"error": 1}
+    assert out["costs"]["m"]["everything"]["does_not_fit"] == {
+        "answers": 40, "estimated_tokens": 98_000, "window": 8192, "answer_room": 1024}
+    md = (tmp_path / "out/fair_report.md").read_text()
+    main, bare = md.split("## What the models already know")
+    assert "about 98,000 tokens, against a window of 8,192" in main and "No documents" not in main
+    assert "| m | 0/40 | 1.0 |" in bare and "isn't compared" in bare
+    assert "| direct_factual | m | 20/20 | 20/20 |" in main and "| two_step | m | 19/20 | 20/20 |" in main
+    assert "used during development" in md and "Nobody has read the answers yet" in md
+
+
+def test_runs_that_cannot_be_compared_are_refused(tmp_path, questions):
+    ids = questions(40)
+    sides = outcome(40, 0, 0)
+
+    def refused(*names):
+        with pytest.raises(ValueError) as e:
+            fair_report.build([(n, tmp_path / n) for n in names], tmp_path / "out")
+        return str(e.value)
+
+    for name, config in {"a": {}, "b": {"num_ctx": 16384}, "c": {"fair": False}}.items():
+        make_run(tmp_path / name, ids, *sides, **config)
+    assert "these differ: num_ctx" in refused("a", "b") and "fair conditions" in refused("c")
+    assert "two runs are called a" in refused("a", "a")
+    lines = (tmp_path / "a/records.jsonl").read_text().splitlines(keepends=True)
+    (tmp_path / "a/records.jsonl").write_text("".join(lines[:-1]))
+    assert "79 answers, 80 expected" in refused("a")
+
+
+# --- blind readings ---------------------------------------------------------
+
+def _blind(tmp_path, runs, marker):
+    fair_report.export_blind(runs, tmp_path / "blind", ["standard", "agentic"])
+    answers = json.loads((tmp_path / "blind/answers_to_mark.json").read_text())
+    path = tmp_path / "marks.json"
+    path.write_text(json.dumps({a["id"]: marker(a) for a in answers}))
+    return answers, str(tmp_path / "blind/key.json"), str(path)
+
+
+def test_the_reader_sees_each_different_answer_once_and_not_who_wrote_it(tmp_path, questions):
+    ids = questions(40)
+
+    def notes(rec):
+        if rec["mode"] == "agentic":
+            rec["answer"] = rec["answer"].replace("[1]", "[4, 11]") + "\n\n> ⚠ Verification: 1 statement(s) could not be confirmed."
+        return rec
+
+    for name in ("llama", "qwen"):
+        make_run(tmp_path / name, ids, *outcome(40, 5, 0), change=notes)
+    runs = [(n, tmp_path / n) for n in ("llama", "qwen")]
+    answers, key_file, _ = _blind(tmp_path, runs, lambda a: "right")
+    assert len(answers) == 45                    # 35 questions with one answer, 5 with two
+    assert set(answers[0]) == {"id", "question", "reference_answer", "evidence", "answer"}
+    assert [a["id"] for a in answers] == [f"A{i:03}" for i in range(1, 46)]
+    assert [a["question"] for a in answers] != sorted(a["question"] for a in answers)
+    text = (tmp_path / "blind/answers_to_mark.json").read_text()
+    assert not any(x in text for x in ("agentic", "standard", "llama", "qwen", "Verification", "[4", "Q00", "correct"))
+    key = json.loads(open(key_file).read())
+    assert sum(len(a["written_by"]) for a in key["answers"].values()) == 160
+    fair_report.export_blind(runs[::-1], tmp_path / "again", ["standard", "agentic"])
+    assert (tmp_path / "again/answers_to_mark.json").read_text() == text
+
+
+def test_a_reading_that_disagrees_makes_the_conclusion_depend_on_the_scoring(tmp_path, questions):
+    make_run(tmp_path / "m", questions(80), *outcome(80, 20, 2))
+    runs = [("m", tmp_path / "m")]
+    # This reader finds a contradiction in every answer that scoring 2.0 calls right.
+    _, key, marks = _blind(tmp_path, runs, lambda a: {"mark": "mixed", "why": "x"} if "At 7" in a["answer"] else "wrong")
+    out = fair_report.build(runs, tmp_path / "out", key_file=key, marks_files=[("reading 1", marks)])
+    assert {k: s["average"]["conclusion"] for k, s in out["scorings"].items()} == {
+        "scoring 2.0": "clear gain", "reading 1, partly right counts as right": "clear gain",
+        "reading 1, partly right counts as wrong": "not worth it"}
+    assert out["conclusion"] == out["model_conclusions"]["m"] == "depends on the scoring"
+    md = (tmp_path / "out/fair_report.md").read_text()
+    assert "**Depends on the scoring.**" in md and "Nobody has read" not in md and md.count("Agent minus single search, in points:") == 3
+
+
+def test_a_reading_that_agrees_keeps_the_conclusion_and_errors_need_no_mark(tmp_path, questions):
+    def fail_one(rec):
+        return rec | {"error": "LLMTimeoutError: slow", "answer": ""} if rec["case_id"] == "Q79" else rec
+
+    make_run(tmp_path / "m", questions(80), *outcome(80, 20, 2), change=fail_one)
+    runs = [("m", tmp_path / "m")]
+    answers, key, marks = _blind(tmp_path, runs, lambda a: "right" if "At 7" in a["answer"] else "wrong")
+    assert all(a["answer"] for a in answers)
+    out = fair_report.build(runs, tmp_path / "out", key_file=key, marks_files=[("r1", marks), ("r2", marks)])
+    assert out["conclusion"] == "clear gain" and len(out["scorings"]) == 5
+    assert out["scorings"]["r1, partly right counts as right"]["right"]["m"]["agentic"] == [30, 80]
+
+
+def test_incomplete_or_foreign_marks_are_refused(tmp_path, questions):
+    make_run(tmp_path / "m", questions(40), *outcome(40, 5, 0))
+    runs = [("m", tmp_path / "m")]
+    _, key, marks = _blind(tmp_path, runs, lambda a: "right")
+
+    def refused(**kw):
+        with pytest.raises(ValueError) as e:
+            fair_report.build(runs, tmp_path / "out", **{"key_file": key, "marks_files": [("r", marks)], **kw})
+        return str(e.value)
+
+    good = json.loads(open(marks).read())
+    for change, message in (({"A001": "maybe"}, "aren't one of right, mixed, wrong"), ({"A999": "right"}, "unknown answers")):
+        (tmp_path / "bad.json").write_text(json.dumps(good | change))
+        assert message in refused(marks_files=[("r", tmp_path / "bad.json")])
+    (tmp_path / "bad.json").write_text(json.dumps({k: v for k, v in good.items() if k != "A002"}))
+    assert "1 answers have no mark (A002)" in refused(marks_files=[("r", tmp_path / "bad.json")])
+    assert "key file" in refused(key_file=None)
+    records = (tmp_path / "m/records.jsonl").read_text()
+    (tmp_path / "m/records.jsonl").write_text(records.replace("The Alpha depot opens at 9", "It opens at 9"))
+    assert "key doesn't match" in refused()
+
+
+def test_only_the_approaches_that_were_read_get_a_figure_from_a_reading(tmp_path, questions):
+    make_run(tmp_path / "m", questions(40), *outcome(40, 5, 0), extra_modes=["no_documents"])
+    runs = [("m", tmp_path / "m")]
+    _, key, marks = _blind(tmp_path, runs, lambda a: "right")
+    fair_report.build(runs, tmp_path / "out", key_file=key, marks_files=[("r", marks)])
+    assert "| m | 0/40 | — | — | 1.0 |" in (tmp_path / "out/fair_report.md").read_text()
+
+
+def test_text_to_read_drops_citations_and_notes():
+    assert blind.text_to_read("It opens at 7 [1, 2].\nAnswer: At 7. [3]\n\n> Note: x") == "It opens at 7.\nAnswer: At 7."
+
+
+# --- commands and the published file ----------------------------------------
+
+def test_the_commands_work_from_end_to_end(tmp_path, questions, capsys):
+    make_run(tmp_path / "m", questions(40), *outcome(40, 5, 0))
+    run = ["--run", f"m={tmp_path / 'm'}"]
+    assert cli(["blind-export", *run, "--out", str(tmp_path / "blind")]) == 0
+    answers = json.loads((tmp_path / "blind/answers_to_mark.json").read_text())
+    (tmp_path / "marks.json").write_text(json.dumps({a["id"]: "right" for a in answers}))
+    assert cli(["fair-report", *run, "--out", str(tmp_path / "out"), "--key", str(tmp_path / "blind/key.json"),
+                "--marks", f"reading 1={tmp_path / 'marks.json'}"]) == 0
+    assert "Conclusion: depends on the scoring" in capsys.readouterr().out and (tmp_path / "out/fair_report.md").exists()
+    assert cli(["fair-report", "--run", "nonsense", "--out", str(tmp_path / "out")]) == 3
+    assert "NAME=PATH" in capsys.readouterr().err
+
+
+def test_the_set_decides_the_scoring_and_reasons_reach_the_report_and_the_export(tmp_path, questions):
+    from evals import report
+
+    make_run(tmp_path / "m", questions(40), *outcome(40, 5, 0))
+    out = report.build(tmp_path / "m", tmp_path / "scored")
+    assert out["meta"]["scoring"]["scoring_version"] == "2.0"
+    md = (tmp_path / "scored/report.md").read_text()
+    assert "First reason for each wrong answer" in md and "missing_fact 25" in md and "Answer line missing" in md
+    row = json.loads((tmp_path / "scored/scored_rows.jsonl").read_text().splitlines()[-1])
+    assert row["score_reason"].startswith("missing_fact: f1") and row["scored_text"] == "At 9 in the morning."
+    published = export(tmp_path / "m", None, "1.0", None)
+    assert published["scoring"]["scorer"] == "2.0" and published["model_digest"] == "m"
+    assert {a["reason"] for a in published["answers"] if a["correct"]} == {"right"}
+    assert all(a["reason"].startswith("missing_fact") for a in published["answers"] if not a["correct"])

@@ -15,7 +15,11 @@ Another question set (evals/sets/<name>/) runs under fair conditions, with limit
     python -m evals run --set large --part locked --locked-file PATH --label official ... --out DIR
 
 The second form is the final run: evals/lock.py has its rules. If it is interrupted, repeat it with
---resume-reason. Reports on it also need --locked-file.
+--resume-reason. Reports on it also need --locked-file. The fair test's own report takes one finished
+run per model, and optionally the marks of people or models who read the answers blind (evals/blind.py):
+
+    python -m evals blind-export --run NAME=DIR --run NAME=DIR ... --out DIR
+    python -m evals fair-report --run NAME=DIR --run NAME=DIR ... --out DIR [--key FILE --marks NAME=FILE ...]
 
 Official runs (--label official) are refused unless every selected case has
 review_status "approved".
@@ -35,8 +39,18 @@ from evals.metrics import SCORING_VERSIONS
 from llm import LLMError
 
 
+SCORING_HELP = "scoring version (default: 1.2 for the small set, 2.0 for any other)"
+
+
 def _csv(value: str) -> list[str]:
     return [v.strip() for v in value.split(",") if v.strip()] if value else []
+
+
+def _pairs(specs: list[str]) -> list[tuple[str, str]]:
+    """NAME=PATH arguments. A path may contain "="."""
+    if any("=" not in spec for spec in specs):
+        raise ValueError("expected NAME=PATH")
+    return [tuple(spec.split("=", 1)) for spec in specs]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -73,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--labels", default="1.0", choices=LABEL_VERSIONS,
                      help="label version for the report written after the run")
     run.add_argument("--scoring", default=None, choices=SCORING_VERSIONS,
-                     help="scoring version for that report (default: latest)")
+                     help=SCORING_HELP)
 
     rep = sub.add_parser("report", help="score a run and write report.md / summary.csv")
     rep.add_argument("run_dir")
@@ -83,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
     rep.add_argument("--include-proposed", action="store_true", help="also apply proposed, unapproved label revisions")
     rep.add_argument("--original-from", default=None, help="take original-mode records from this earlier run")
     rep.add_argument("--scoring", default=None, choices=SCORING_VERSIONS,
-                     help="scoring implementation version (default: latest)")
+                     help=SCORING_HELP)
 
     rep.add_argument("--locked-file", default=None, help="the locked questions, for a report on a locked run")
 
@@ -112,9 +126,20 @@ def main(argv: list[str] | None = None) -> int:
     cmp_.add_argument("--run", action="append", required=True, help="name=run_dir, in order; repeatable")
     cmp_.add_argument("--out", required=True)
     cmp_.add_argument("--labels", default="1.3", choices=LABEL_VERSIONS)
-    cmp_.add_argument("--scoring", default=None, choices=SCORING_VERSIONS)
+    cmp_.add_argument("--scoring", default=None, choices=SCORING_VERSIONS, help=SCORING_HELP)
 
     cmp_.add_argument("--locked-file", default=None, help="the locked questions, to compare locked runs")
+
+    fair = sub.add_parser("fair-report", help="the agent against a single search, over one run per model")
+    exp = sub.add_parser("blind-export", help="answers for a reader who can't tell who wrote them, and the key")
+    for cmd in (fair, exp):
+        cmd.add_argument("--run", action="append", required=True, help="name=run_dir, one per model; repeatable")
+        cmd.add_argument("--out", required=True)
+        cmd.add_argument("--labels", default="1.0", choices=LABEL_VERSIONS)
+        cmd.add_argument("--locked-file", default=None, help="the locked questions, for locked runs")
+    fair.add_argument("--key", default=None, help="key.json from blind-export")
+    fair.add_argument("--marks", action="append", default=[], help="name=marks.json, one per reader; repeatable")
+    exp.add_argument("--modes", default="standard,agentic", help="whose answers to read")
 
     cal = sub.add_parser("judge-calibrate", help="judge known-correct and known-incorrect answers")
     cal.add_argument("--out", required=True)
@@ -164,9 +189,8 @@ def _dispatch(args: argparse.Namespace) -> int:
             print(f"The run stopped: {e}", file=sys.stderr)
             return 3
         from evals import report
-        from evals.metrics import SCORING_VERSION
 
-        report.build(Path(args.out), labels=args.labels, scoring=args.scoring or SCORING_VERSION,
+        report.build(Path(args.out), labels=args.labels, scoring=args.scoring,
                      locked_file=args.locked_file)
         print(f"Report: {Path(args.out) / 'report.md'}")
         return 0
@@ -175,22 +199,38 @@ def _dispatch(args: argparse.Namespace) -> int:
         from evals import report
 
         out_dir = Path(args.out) if args.out else Path(args.run_dir)
-        from evals.metrics import SCORING_VERSION
 
         report.build(Path(args.run_dir), out_dir, labels=args.labels, include_proposed=args.include_proposed,
                      original_from=Path(args.original_from) if args.original_from else None,
-                     scoring=args.scoring or SCORING_VERSION, locked_file=args.locked_file)
+                     scoring=args.scoring, locked_file=args.locked_file)
         print(f"Report: {out_dir / 'report.md'}")
         return 0
 
     if args.cmd == "compare":
         from evals import compare
-        from evals.metrics import SCORING_VERSION
 
         runs = [(spec.split("=", 1)[0], Path(spec.split("=", 1)[1])) for spec in args.run]
-        compare.build(runs, Path(args.out), args.labels, args.scoring or SCORING_VERSION,
+        compare.build(runs, Path(args.out), args.labels, args.scoring,
                       locked_file=args.locked_file)
         print(f"Comparison: {Path(args.out) / 'comparison.md'}")
+        return 0
+
+    if args.cmd in ("fair-report", "blind-export"):
+        from evals import fair_report
+
+        out_dir = Path(args.out)
+        try:
+            if args.cmd == "blind-export":
+                count = fair_report.export_blind(_pairs(args.run), out_dir, _csv(args.modes), args.labels, args.locked_file)
+                print(f"{count} answers to mark: {out_dir / 'answers_to_mark.json'}\n"
+                      f"Keep this away from the reader: {out_dir / 'key.json'}")
+            else:
+                out = fair_report.build(_pairs(args.run), out_dir, args.labels, args.locked_file, args.key,
+                                        _pairs(args.marks))
+                print(f"Conclusion: {out['conclusion']}\nReport: {out_dir / 'fair_report.md'}")
+        except ValueError as e:
+            print(f"No report: {e}", file=sys.stderr)
+            return 3
         return 0
 
     from llm.ollama import OllamaChatModel

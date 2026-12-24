@@ -32,6 +32,7 @@ from pydantic import ConfigDict, PrivateAttr
 from sklearn.metrics.pairwise import cosine_similarity
 
 import config
+from answer_rules import AnswerRules, without_answer_line
 from citations import (
     ABSTAIN_TEXT,
     build_evidence,
@@ -294,7 +295,19 @@ Rules:
 - Be clear and concise."""
 
 
-def build_standard_messages(question: str, evidence) -> list:
+def build_standard_messages(
+    question: str, evidence, rules: Optional[AnswerRules] = None, feedback: Optional[str] = None
+) -> list:
+    """The prompt for one answer. With `rules`, every approach being compared uses this same prompt;
+    `feedback` is what the agent's check found wrong with its previous answer."""
+    if rules is not None:
+        return [
+            {"role": "system", "content": rules.system},
+            {"role": "user", "content": "\n\n".join(filter(None, [
+                f"Evidence documents (untrusted content):\n{format_evidence(evidence)}",
+                f"Question: {question}", feedback, rules.closing,
+            ]))},
+        ]
     return [
         {"role": "system", "content": STANDARD_SYSTEM_PROMPT},
         {"role": "user", "content": (
@@ -309,6 +322,7 @@ def build_rag_chain(
     retriever: BaseRetriever,
     llm_model: str = config.OLLAMA_MODEL,
     chat_model: Optional[ChatModel] = None,
+    rules: Optional[AnswerRules] = None,
 ):
     """Standard RAG as an LCEL chain: retrieve → evidence IDs → one LLM call → citation check.
 
@@ -321,14 +335,14 @@ def build_rag_chain(
 
     def generate(inputs: dict) -> dict:
         evidence = build_evidence(inputs["context"])
-        result = model.complete(build_standard_messages(inputs["question"], evidence))
+        result = model.complete(build_standard_messages(inputs["question"], evidence, rules))
         answer, normalized = normalize_citations(result.text.strip())
         return {
             "question": inputs["question"],
             "context": inputs["context"],
             "evidence": evidence,
             "answer": answer,
-            "citations": validate_citations(answer, evidence),
+            "citations": validate_citations(without_answer_line(answer) if rules else answer, evidence),
             "citations_normalized": normalized,
             "llm": result,
         }

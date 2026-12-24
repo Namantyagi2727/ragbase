@@ -25,6 +25,7 @@ from agent.sources import METHOD_TEXT, SourceSelection, select_compare_sources
 from agent.state import AgentState, TraceEvent
 from agent.tools import RetrievalTools, ToolError
 from agent.verifier import assess, assess_abstention, revision_feedback
+from answer_rules import AnswerRules, without_answer_line
 from citations import (
     ABSTAIN_TEXT,
     build_evidence,
@@ -51,6 +52,7 @@ class AgentSettings:
     verify_with_llm: bool = True
     max_verified_claims: int = 12
     min_time_for_revision_s: float = 15.0
+    answer_rules: Optional[AnswerRules] = None    # None = the app's own prompts
 
 
 @dataclass
@@ -158,6 +160,11 @@ class AgentNodes:
             "trace": [self._event(state, node, "Stopped: language model request failed", error=msg)],
         }
 
+    def _checked_text(self, answer: str) -> str:
+        """The part of an answer whose sentences and citations are checked: all of it, except for the
+        "Answer: ..." line that answer rules ask for, because it only repeats the rest."""
+        return without_answer_line(answer) if self.s.answer_rules else answer
+
     # -- nodes -----------------------------------------------------------------
 
     def plan(self, state: AgentState) -> dict:
@@ -221,18 +228,19 @@ class AgentNodes:
         evidence = build_evidence(outcome.documents)
         try:
             result = self.deps.chat_model.complete(
-                build_standard_messages(question, evidence), timeout_s=self._remaining(state)
+                build_standard_messages(question, evidence, self.s.answer_rules), timeout_s=self._remaining(state)
             )
         except LLMError as e:
             return {"retrieval_calls": 1, "evidence": evidence, **self._failed(state, "standard", e)}
         answer, normalized = normalize_citations(result.text.strip())
-        report = validate_citations(answer, evidence)
+        text = self._checked_text(answer)
+        report = validate_citations(text, evidence)
         if report.abstained:
             verification = assess_abstention(evidence, report, None, attempted=False)
         else:
-            checkable, absence = _partition_claims(answer)
+            checkable, absence = _partition_claims(text)
             verification = assess(
-                answer, evidence, report, None, llm_skipped=True,
+                text, evidence, report, None, llm_skipped=True,
                 claims=checkable[: self.s.max_verified_claims], total_checkable=len(checkable),
                 absence_claims=absence,
             )
@@ -331,21 +339,21 @@ class AgentNodes:
             return stop
         evidence = state.get("evidence", [])
         if not evidence:
-            answer = ABSTAIN_TEXT
+            answer = self.s.answer_rules.refusal if self.s.answer_rules else ABSTAIN_TEXT
             return {
                 "answer": answer,
-                "citations": validate_citations(answer, evidence),
+                "citations": validate_citations(self._checked_text(answer), evidence),
                 "trace": [self._event(state, "synthesize", "No evidence found; abstaining")],
             }
+        question, feedback, rules = state["question"], state.get("revision_feedback"), self.s.answer_rules
+        messages = (build_standard_messages(question, evidence, rules, feedback) if rules
+                    else synthesis_messages(question, evidence, feedback))
         try:
-            result = self.deps.chat_model.complete(
-                synthesis_messages(state["question"], evidence, state.get("revision_feedback")),
-                timeout_s=self._remaining(state),
-            )
+            result = self.deps.chat_model.complete(messages, timeout_s=self._remaining(state))
         except LLMError as e:
             return self._failed(state, "synthesize", e)
         answer, normalized = normalize_citations(result.text.strip())
-        report = validate_citations(answer, evidence)
+        report = validate_citations(self._checked_text(answer), evidence)
         revision = state.get("revision_count", 0)
         return {
             **_accounting([result]),
@@ -362,7 +370,7 @@ class AgentNodes:
         }
 
     def verify(self, state: AgentState) -> dict:
-        answer, evidence, report = state["answer"], state.get("evidence", []), state["citations"]
+        answer, evidence, report = self._checked_text(state["answer"]), state.get("evidence", []), state["citations"]
         update: dict = {}
         out_of_time = self._remaining(state) <= 0
 

@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 import config
+from answer_rules import ANSWER_LINE, SHARED_RULES
 from evals import compare, dataset, judge, report, runner
 from evals.__main__ import main as cli
 from evals.meter import MeteredModel, PromptTooLongError, estimate_tokens
@@ -173,7 +174,7 @@ def test_each_answer_records_its_times_its_place_and_what_the_server_said(locked
     meta = json.loads((tmp_path / "run/config.json").read_text())
     assert meta["environment"]["model"] == {"name": "tiny:latest", "digest": "d" * 64}
     assert meta["config"]["num_ctx"] == 8192 and meta["config"]["call_timeout_s"] == 600
-    assert meta["config"]["max_evidence"] == meta["config"]["top_k"] and meta["config"]["think"] is False
+    assert meta["config"]["max_evidence"] == meta["config"]["top_k"] == 12 and meta["config"]["think"] is False
     assert meta["everything"] == {"documents": ["alpha.txt", "beta.txt"], "pieces": 2, "documents_before_question": True}
     # one warm-up, which is no record, and one second read per "everything" answer
     assert meta["runtime"][0]["warm_up"]["estimated_tokens"] and server.prompts[0][-1]["content"] == runner.REREAD_QUESTION
@@ -199,6 +200,19 @@ def test_the_bare_question_has_no_documents_and_no_rules(locked_file, tmp_path):
     cfg = h.config_for(tmp_path, modes=["no_documents"], fair=False)
     server = h.run(cfg)
     assert server.prompts[0] == [{"role": "user", "content": h.DEV[0]["question"]}]
+
+
+def test_every_approach_gets_the_same_instructions_in_a_fair_run(locked_file, tmp_path):
+    cfg = h.config_for(tmp_path, modes=[*THREE, "no_documents"])
+    server = h.run(cfg)
+    answers = [p for p in server.prompts[1:] if len(p) == 2 and "You plan" not in p[0]["content"]]
+    assert {p[0]["content"].split("\n\n", 1)[1] for p in answers} == {SHARED_RULES.system}
+    assert all(p[1]["content"].endswith(f"\n\n{SHARED_RULES.closing}") for p in answers)
+    bare = [p[0]["content"] for p in server.prompts[1:] if len(p) == 1]
+    assert len(bare) == 4 and all(ANSWER_LINE in p and "evidence" not in p for p in bare)
+    assert ANSWER_LINE in SHARED_RULES.closing
+    meta = json.loads((tmp_path / "run/config.json").read_text())
+    assert meta["instructions"]["closing"] == SHARED_RULES.closing
 
 
 def test_thinking_in_an_answer_is_flagged(locked_file, tmp_path):
@@ -247,8 +261,8 @@ def test_setups_that_would_not_be_fair_are_refused(locked_file, tmp_path):
         return runner.config_problem(h.config_for(tmp_path, **fields))
 
     assert problem() is None
-    assert "as many passages" in problem(max_evidence=12)
-    assert "can't return 11 passages" in problem(top_k=11)
+    assert "as many passages" in problem(max_evidence=5)
+    assert "can't return 13 passages" in problem(top_k=13)
     assert "original code" in problem(modes=["original", "standard"])
     assert "unknown mode(s) agent" in problem(modes=["agent"])
 

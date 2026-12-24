@@ -40,6 +40,7 @@ import retriever as r
 from agent import AgentSettings, run_agent
 from agent.tools import HybridSearchArgs
 from agent.verifier import numeric_mismatches
+from answer_rules import ANSWER_LINE, SHARED_RULES, AnswerRules, without_answer_line
 from citations import build_evidence
 from evals import lock
 from evals.dataset import EVALS, Case, corpus_manifest, manifest_problems, question_set
@@ -53,8 +54,9 @@ ANSWER_ROOM = 1024          # tokens kept free for the answer when a run sets no
 MAX_PIECES = 999            # citation IDs have at most three digits (citations.CITE_RE)
 REREAD_QUESTION = "Reply with the single word OK."
 
-# Ollama's documented defaults, sent with every fair run because some models ship their own.
-SAMPLING = {"top_k": 40, "top_p": 0.9, "min_p": 0.0, "repeat_penalty": 1.1, "repeat_last_n": 64,
+# Ollama's own defaults (DefaultOptions in its api/types.go, and docs.ollama.com/modelfile, both read
+# on 2026-12-23). Every fair run sends them, because some models ship their own.
+SAMPLING = {"top_k": 40, "top_p": 0.9, "min_p": 0.0, "repeat_penalty": 1.0, "repeat_last_n": 64,
             "presence_penalty": 0.0, "frequency_penalty": 0.0}
 
 
@@ -68,7 +70,7 @@ class EvalConfig:
     generator_model: str = config.OLLAMA_MODEL
     temperature: Optional[float] = None          # None = the application's own defaults
     base_seed: Optional[int] = 1000              # repeat i uses base_seed + i; None = unseeded
-    top_k: int = config.TOP_K
+    top_k: Optional[int] = None                  # passages the single search reads; fair: 12
     candidate_pool: int = config.CANDIDATE_POOL
     reranking: bool = config.RERANKING_ENABLED
     embed_model: str = config.EMBED_MODEL
@@ -81,7 +83,8 @@ class EvalConfig:
     question_set: str = "small"
     part: str = "dev"                            # or "locked"; see evals/lock.py
     # A fair run takes the approaches in turn, warms the model up first, starts every prompt with
-    # its own line, and stops rather than let a prompt be cut or a dead server count as wrong answers.
+    # its own line, gives every approach the same instructions (answer_rules.py), and stops rather than
+    # let a prompt be cut or a dead server count as wrong answers.
     # The default is the old way for the small set and a fair run for any other.
     fair: Optional[bool] = None
     # Limits, the same for every approach. None becomes the app's own value, or in a fair run the
@@ -97,6 +100,8 @@ class EvalConfig:
     def __post_init__(self) -> None:
         if self.fair is None:
             self.fair = self.question_set != "small"
+        if self.top_k is None:
+            self.top_k = 12 if self.fair else config.TOP_K
         limits = (
             {"max_evidence": self.top_k, "num_ctx": 8192, "answer_tokens": 1024, "call_timeout_s": 600.0,
              "agent_timeout_s": 600.0, "think": False, "sampling": dict(SAMPLING)}
@@ -106,6 +111,10 @@ class EvalConfig:
         for name, value in limits.items():
             if getattr(self, name) is None:
                 setattr(self, name, value)
+
+    @property
+    def rules(self) -> Optional[AnswerRules]:
+        return SHARED_RULES if self.fair else None
 
     @property
     def answer_room(self) -> int:
@@ -263,10 +272,14 @@ def _evidence_dicts(evidence) -> list[dict]:
     return [{"eid": e.eid, "chunk_id": e.chunk_id, "source": e.source, "loc": e.loc, "text": e.text} for e in evidence]
 
 
-def run_standard(case: Case, retriever, model: ChatModel) -> dict:
+def _mismatches(answer: str, evidence, rules: Optional[AnswerRules]) -> int:
+    return len(numeric_mismatches(without_answer_line(answer) if rules else answer, evidence))
+
+
+def run_standard(case: Case, retriever, model: ChatModel, rules: Optional[AnswerRules] = None) -> dict:
     t = time.perf_counter()
     try:
-        out = r.build_rag_chain(retriever, chat_model=model).invoke(case.question)
+        out = r.build_rag_chain(retriever, chat_model=model, rules=rules).invoke(case.question)
     except LLMError as e:
         return {"error": f"{type(e).__name__}: {e}", "latency_s": round(time.perf_counter() - t, 3),
                 "llm_calls": 1, "retrieval_calls": 1}
@@ -275,7 +288,7 @@ def run_standard(case: Case, retriever, model: ChatModel) -> dict:
     return {
         "answer": out["answer"], "abstained": rep.abstained,
         "evidence": _evidence_dicts(out["evidence"]), "cited_ids": rep.valid_ids,
-        "citations": rep.to_dict(), "numeric_mismatches": len(numeric_mismatches(out["answer"], out["evidence"])),
+        "citations": rep.to_dict(), "numeric_mismatches": _mismatches(out["answer"], out["evidence"], rules),
         "llm_calls": 1, "retrieval_calls": 1,
         "prompt_tokens": llm.prompt_tokens, "completion_tokens": llm.completion_tokens,
         "latency_s": round(time.perf_counter() - t, 3), "status": "answered",
@@ -284,14 +297,14 @@ def run_standard(case: Case, retriever, model: ChatModel) -> dict:
 
 def run_agentic(case: Case, retriever, model: ChatModel, cfg: EvalConfig) -> dict:
     settings = AgentSettings(max_revisions=cfg.max_revisions, simple_k=cfg.top_k, max_evidence=cfg.max_evidence,
-                             time_budget_s=cfg.agent_timeout_s)
+                             time_budget_s=cfg.agent_timeout_s, answer_rules=cfg.rules)
     res = run_agent(case.question, retriever, model, settings=settings)
     rep = res.citations
     return {
         "answer": res.answer, "abstained": bool(rep and rep.abstained),
         "evidence": _evidence_dicts(res.evidence), "cited_ids": rep.valid_ids if rep else [],
         "citations": rep.to_dict() if rep else None,
-        "numeric_mismatches": len(numeric_mismatches(res.answer, res.evidence)),
+        "numeric_mismatches": _mismatches(res.answer, res.evidence, cfg.rules),
         "verification": res.verification.to_dict() if res.verification else None,
         "status": res.status, "route": res.route, "planner_fallback": res.planner_fallback,
         "revision_count": res.revision_count, "llm_calls": res.llm_calls, "retrieval_calls": res.retrieval_calls,
@@ -309,20 +322,24 @@ def run_everything(case: Case, documents: list[Document], model: MeteredModel, c
     prompt (documents first, then the question) and same citation check. The one difference is that a
     citation points to a page or a whole file, not to a short passage, so it is easier to get right.
     """
-    needed = model.estimate(r.build_standard_messages(case.question, build_evidence(documents)))
+    needed = model.estimate(r.build_standard_messages(case.question, build_evidence(documents), cfg.rules))
     if needed + cfg.answer_room > cfg.num_ctx:
         return {"status": "does_not_fit", "estimated_tokens": needed, "window": cfg.num_ctx,
                 "answer_room": cfg.answer_room, "llm_calls": 0, "retrieval_calls": 0}
-    rec = run_standard(case, lambda _question: documents, model)
+    rec = run_standard(case, lambda _question: documents, model, cfg.rules)
     # The documents are the same for every answer, so they are saved once, next to the records.
     return {**rec, "evidence": [], "evidence_file": "documents.jsonl", "retrieval_calls": 0}
 
 
-def run_no_documents(case: Case, model: ChatModel) -> dict:
-    """The bare question: no documents, no rules and no citations."""
+def run_no_documents(case: Case, model: ChatModel, cfg: EvalConfig) -> dict:
+    """The bare question: no documents, no rules and no citations. In a fair run it asks for the same
+    last line as the others, except that the model says when it doesn't know, not when the documents don't."""
+    prompt = case.question
+    if cfg.fair:
+        prompt = f"{prompt}\n\n{ANSWER_LINE} If you do not know the answer, say in that line that it is unknown."
     t = time.perf_counter()
     try:
-        llm = model.complete([{"role": "user", "content": case.question}])
+        llm = model.complete([{"role": "user", "content": prompt}])
     except LLMError as e:
         return {"error": f"{type(e).__name__}: {e}", "latency_s": round(time.perf_counter() - t, 3),
                 "llm_calls": 1, "retrieval_calls": 0}
@@ -346,13 +363,13 @@ def run_case(mode: str, case: Case, repeat: int, retriever, model: ChatModel, cf
     search = TimedRetriever(inner=retriever)
     metered = MeteredModel(model, cfg.num_ctx, line, cfg.answer_room if cfg.fair else None)
     if mode == "standard":
-        rec = run_standard(case, search, metered)
+        rec = run_standard(case, search, metered, cfg.rules)
     elif mode == "agentic":
         rec = run_agentic(case, search, metered, cfg)
     elif mode == "everything":
         rec = run_everything(case, documents, metered, cfg)
     else:
-        rec = run_no_documents(case, metered)
+        rec = run_no_documents(case, metered, cfg)
     calls = metered.calls
     if cfg.fair and any(c.get("error") == LLMUnavailableError.__name__ for c in calls):
         raise LLMUnavailableError(f"the model server stopped answering at {case.id} ({mode}). That answer wasn't "
@@ -369,7 +386,7 @@ def run_case(mode: str, case: Case, repeat: int, retriever, model: ChatModel, cf
         # the reading takes when the server can reuse it. This isn't part of the answer or its time.
         again = MeteredModel(model, cfg.num_ctx, line)
         try:
-            again.complete(r.build_standard_messages(REREAD_QUESTION, build_evidence(documents)))
+            again.complete(r.build_standard_messages(REREAD_QUESTION, build_evidence(documents), cfg.rules))
         except LLMError:
             pass                                 # the entry says which error it was
         rec["reread"] = again.calls[0]
@@ -416,7 +433,7 @@ def check_window(cfg: EvalConfig, cases: list[Case], chunks: list[dict]) -> None
     passages = build_evidence(Document(page_content=c["text"], metadata=c) for c in longest)
     question = max((c.question for c in cases), key=len, default="")
     replies = 5 if "agentic" in cfg.modes else 1
-    needed = estimate_tokens(r.build_standard_messages(question, passages)) + replies * cfg.answer_room
+    needed = estimate_tokens(r.build_standard_messages(question, passages, cfg.rules)) + replies * cfg.answer_room
     if needed > cfg.num_ctx:
         raise ValueError(f"the longest prompt and its answer could need about {needed:,} tokens, more than the window of "
                          f"{cfg.num_ctx:,}. Use a larger --num-ctx, fewer --passages or a lower --answer-tokens")
@@ -511,6 +528,8 @@ def run(
     meta = {"config": asdict(cfg), "environment": environment(cfg), "cases": [c.id for c in selected],
             "dataset_review_status": sorted({c.review_status for c in selected}),
             "app_time_limit_s": config.AGENT_TIME_BUDGET_S, "runtime": previous.get("runtime", [])}
+    if cfg.rules:
+        meta["instructions"] = asdict(cfg.rules)
     if documents:
         meta["everything"] = {"documents": list(dict.fromkeys(d.metadata["source"] for d in documents)),
                               "pieces": len(documents), "documents_before_question": True}
