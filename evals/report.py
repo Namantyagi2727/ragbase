@@ -16,10 +16,10 @@ from evals import metrics as m
 from evals.dataset import Case, question_set
 from evals.verifier_eval import summarize_unique
 
-MODES = ["original", "standard", "agentic", "everything", "no_documents"]
+MODES = ["original", "standard", "agentic", "team", "everything", "no_documents"]
 # no_documents is never compared: it only shows what the model knew already.
 COMPARISONS = [("agentic", "standard"), ("standard", "original"), ("agentic", "everything"),
-               ("everything", "standard")]
+               ("everything", "standard"), ("team", "standard"), ("team", "agentic")]
 # Reported only for runs that recorded them (every run since December 2026).
 MEASURES = [("answer_line_missing_rate", "Answer line missing"), ("answer_line_too_long_rate", "Answer line too long"),
             ("score_unclear_rate", "Score to check by hand"), ("does_not_fit", "Doesn't fit the window (not scored)"), ("prompt_may_be_cut", "Prompt may have been cut"),
@@ -164,8 +164,22 @@ def build(run_dir: Path, out_dir: Path | None = None, labels: str = "1.0", inclu
                                 "window": unfit[0]["window"], "answer_room": unfit[0]["answer_room"]}
     out = {"meta": meta, "summary": summary, "by_category": by_cat, "comparisons": comparisons,
            "agent": agent_info, "required_regressions": required}
+    if by_mode.get("team"):
+        out["team"] = team_info(by_mode["team"])
     _write(out_dir, out, rows, modes, categories, supplementary_from=run_dir)
     return out
+
+
+def team_info(rows: list[dict]) -> dict:
+    """What the agents of the team did, over these answers."""
+    failures = [f for r in rows for f in r.get("failures") or []]
+    return {
+        "statuses": dict(Counter(r.get("status") for r in rows)),
+        "checker_verdicts": dict(Counter(r["checker_verdict"] for r in rows if r.get("checker_verdict"))),
+        "researchers": dict(sorted(Counter(r["researchers"] for r in rows if "researchers" in r).items())),
+        "passages_read": m._mean(r.get("passages_read") for r in rows),
+        "failures": dict(sorted(Counter(f["agent"] for f in failures).items())),
+    }
 
 
 def _write(run_dir: Path, out: dict, rows: list[dict], modes: list[str], categories: list[str],
@@ -178,7 +192,8 @@ def _write(run_dir: Path, out: dict, rows: list[dict], modes: list[str], categor
             "completion_tokens", "latency_s", "seed", "error"]
     measured = ["position", "search_s", "model_s", "calls", "reread", "prompt_may_be_cut", "thinking_found",
                 "over_app_time_limit", "estimated_tokens", "window", "answer_room",
-                "score_reason", "scored_text", "answer_line_missing", "answer_line_too_long", "score_unclear"]
+                "score_reason", "scored_text", "answer_line_missing", "answer_line_too_long", "score_unclear",
+                "plan", "agents", "failures", "researchers", "passages_read", "passage_reads", "sent_back", "checker_verdict"]
     measures = [(k, label) for k, label in MEASURES
                 if any(out["summary"][mo].get(k) is not None for mo in modes)]
     with open(run_dir / "scored_rows.jsonl", "w") as f:
@@ -268,6 +283,13 @@ def _write(run_dir: Path, out: dict, rows: list[dict], modes: list[str], categor
                f"| Verified | {cm['verified_correct']} | {cm['verified_incorrect (false positive)']} |",
                f"| Flagged | {cm['flagged_correct (false negative)']} | {cm['flagged_incorrect']} |",
                f"| Undecided | {cm['undecided_correct']} | {cm['undecided_incorrect']} |"]
+    if "team" in out:
+        t = out["team"]
+        md += ["", "## Team", "",
+               f"Statuses: {t['statuses']} · the checker: {t['checker_verdicts']} · researchers per answer: {t['researchers']} · "
+               f"passages read by all agents together (average): {_fmt(t['passages_read'])} · failures recorded per agent: "
+               f"{t['failures'] or 'none'}", "",
+               "The researchers run one after another, so the latency above is the whole waiting time."]
     md += ["", "## Required regression cases", ""]
     for mo, cases_ in out["required_regressions"].items():
         md.append(f"- {mo}: " + ", ".join(f"{cid} {sum(v)}/{len(v)}" for cid, v in sorted(cases_.items())))

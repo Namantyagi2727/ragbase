@@ -105,6 +105,15 @@ def test_refused_unless_the_manifest_says_which_approaches_and_how_often(locked_
     assert "manifest doesn't say" in _refusal(tmp_path, locked_file) and not lock.RUNS_FILE.exists()
 
 
+def test_the_manifest_can_ask_for_the_team(locked_file, tmp_path):
+    modes = ["standard", "agentic", "team"]
+    h.write_locked(tmp_path / "sets/large", locked_file, h.LOCKED, modes=modes)
+    assert "modes" in _refusal(tmp_path, locked_file)
+    cfg = _config(tmp_path, modes=modes)
+    h.run(cfg, locked_file=locked_file)
+    assert {r["mode"] for r in h.records(cfg)} == set(modes)
+
+
 def test_refused_with_duplicate_ids(locked_file, tmp_path):
     h.write_locked(tmp_path / "sets/large", locked_file, [*h.LOCKED, h.LOCKED[0]])
     assert "same ID" in _refusal(tmp_path, locked_file)

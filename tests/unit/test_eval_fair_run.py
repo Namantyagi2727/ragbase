@@ -1,8 +1,11 @@
 """Question sets, fair runs, "paste everything" and what is measured, with a scripted model (no server)."""
 
+import hashlib
 import json
+import random
 from collections import Counter
-from itertools import combinations
+from dataclasses import replace
+from itertools import combinations, permutations
 
 import httpx
 import pytest
@@ -12,7 +15,7 @@ from answer_rules import ANSWER_LINE, SHARED_RULES
 from evals import compare, dataset, judge, report, runner
 from evals.__main__ import main as cli
 from evals.meter import MeteredModel, PromptTooLongError, estimate_tokens
-from llm.base import LLMResponseError, LLMResult, LLMUnavailableError
+from llm.base import LLMResponseError, LLMResult, LLMTimeoutError, LLMUnavailableError
 from llm.ollama import OllamaChatModel
 from tests.unit import eval_helpers as h
 
@@ -68,6 +71,82 @@ def test_every_approach_gets_every_place_and_every_neighbour_equally_often():
         assert sum(o.index(a) < o.index(b) for o in orders) == 3
     for q in range(6):                                                     # and once each over three repeats
         assert {runner.turn_order(THREE, q, r)[0] for r in (1, 2, 3)} == set(THREE)
+
+
+FOUR = ["standard", "agentic", "team", "everything"]
+LOCKED_TYPES = {"one place": 16, "two steps": 16, "several documents": 16, "comparing editions": 12, "conflict": 8, "no answer": 12}
+
+
+def _uneven(orders):
+    """How far places and direct neighbours are from equally often: the largest count minus the smallest, for each."""
+    names = sorted(orders[0])
+    places = Counter((place, name) for o in orders for place, name in enumerate(o))
+    pairs = Counter(pair for o in orders for pair in zip(o, o[1:], strict=False))
+    return (max(places[p, n] for p in range(len(names)) for n in names) - min(places[p, n] for p in range(len(names)) for n in names),
+            max(pairs[a, b] for a, b in permutations(names, 2)) - min(pairs[a, b] for a, b in permutations(names, 2)))
+
+
+def test_four_approaches_take_four_orders():
+    orders = [runner.turn_order(FOUR, q, 1) for q in range(4)]
+    assert len({tuple(o) for o in orders}) == 4 and _uneven(orders) == (0, 0)
+    assert {pair for o in orders for pair in zip(o, o[1:], strict=False)} == set(permutations(FOUR, 2))   # each once
+    for q in range(4):                                                     # and every place once over four repeats
+        assert {runner.turn_order(FOUR, q, r)[0] for r in range(1, 5)} == set(FOUR)
+
+
+def test_other_numbers_of_approaches_are_refused_until_someone_works_out_their_order():
+    with pytest.raises(ValueError, match="no balanced order for 5"):
+        runner.turn_order([*FOUR, "x"], 0, 1)
+
+
+@pytest.mark.parametrize("number,overall,by_type", [(2, 0, 0), (3, 2, 2), (4, 0, 0)])
+@pytest.mark.parametrize("mixed", [False, True])
+def test_the_balance_over_the_80_locked_questions_and_within_each_type(number, overall, by_type, mixed):
+    """With three approaches it takes six questions to use every order. 80 is no multiple of six, nor are most types."""
+    modes = FOUR[:number]
+    kinds = [kind for kind, n in LOCKED_TYPES.items() for _ in range(n)]
+    if mixed:                                                              # the order of the file makes no difference
+        random.Random(3).shuffle(kinds)
+    cases = [dataset.Case.model_validate(h.case(f"Q{i}", f"Question {i}?", category="direct_factual")).model_copy(
+        update={"category": kind}) for i, kind in enumerate(kinds)]
+    orders = {}
+    for _, c, mode, _ in runner.schedule(runner.EvalConfig(out_dir="x", modes=modes, repeats=1, fair=True), cases):
+        orders.setdefault((c.id, c.category), []).append(mode)
+    assert [q for q, _ in orders] == [c.id for c in cases]                 # still one question after the other
+    assert max(_uneven(list(orders.values()))) <= overall
+    for kind in LOCKED_TYPES:
+        assert max(_uneven([o for (_, k), o in orders.items() if k == kind])) <= by_type
+
+
+def test_documents_that_do_not_fit_are_left_out_of_the_turns(locked_file, tmp_path, monkeypatch):
+    """Paste everything makes no model call then, so the balance has to hold among the others."""
+    for name in ("alpha", "beta"):                                         # the documents fit, and then they don't
+        cfg = h.config_for(tmp_path, modes=[*THREE, "no_documents"], out_dir=str(tmp_path / name))
+        if name == "beta":
+            real = runner.load_documents
+            monkeypatch.setattr(runner, "load_documents", lambda folder: [
+                d.model_copy(update={"page_content": d.page_content + " 1.2" * 3000}) for d in real(folder)])
+        h.run(cfg)
+    fits, too_long = (json.loads((tmp_path / name / "config.json").read_text())["order"] for name in ("alpha", "beta"))
+    assert fits == {"in_turn": THREE, "after_them": ["no_documents"]}
+    assert too_long == {"in_turn": ["standard", "agentic"], "after_them": ["everything", "no_documents"]}
+    recs = [r for r in h.records(cfg)]
+    assert {r["position"] for r in recs if r["mode"] == "everything"} == {3}
+    assert Counter(r["position"] for r in recs if r["mode"] == "agentic") == {1: 2, 2: 2}
+    assert all(r["status"] == "does_not_fit" for r in recs if r["mode"] == "everything")
+
+
+def test_a_fair_run_pastes_everything_for_all_questions_or_for_none(locked_file, tmp_path):
+    cases = dataset.question_set("large").cases()[:2]
+    cases[1] = cases[1].model_copy(update={"question": "When? " * 40})
+    docs = runner.load_documents(dataset.question_set("large").corpus_dir)
+    probe = h.config_for(tmp_path, modes=["everything"], answer_tokens=100)
+    short, long = (runner.everything_tokens(probe, c, docs) for c in cases)
+    assert short < long
+    for window, statuses in ((long + 100, {"answered"}), (long + 99, {"does_not_fit"})):
+        cfg = h.config_for(tmp_path, modes=["everything"], answer_tokens=100, num_ctx=window, out_dir=str(tmp_path / str(window)))
+        h.run(cfg, cases=cases)
+        assert {r["status"] for r in h.records(cfg)} == statuses
 
 
 @pytest.mark.parametrize("questions,repeats", [(40, 3), (80, 1)])
@@ -309,6 +388,133 @@ def test_preflight_refuses_a_window_the_model_does_not_have(monkeypatch):
     assert "8,192 tokens" in runner.preflight(runner.EvalConfig(out_dir="x", generator_model="tiny", num_ctx=8193))
 
 
+# --- the team ---------------------------------------------------------------
+
+class SentBack(h.Server):
+    team = {**h.Server.team, "You check a draft answer": {
+        "problems": ["Beta is missing."], "verdict": "send_back", "search_for": "When does the Beta depot open?"}}
+
+
+def _team_config(tmp_path, **fields):
+    return h.config_for(tmp_path, **{"modes": ["standard", "agentic", "team"], **fields})
+
+
+def test_the_team_runs_under_the_same_conditions_and_its_work_is_saved(locked_file, tmp_path):
+    cfg = _team_config(tmp_path)
+    server = h.run(cfg, SentBack())
+    recs = [r for r in h.records(cfg) if r["mode"] == "team"]
+    assert len(recs) == 4 and not any(r["error"] for r in recs)
+    rec = recs[0]
+    work = [("lead", "split the question", 1, 0), ("researcher 1", "When does Alpha open?", 1, 1),
+            ("researcher 2", "When does Beta open?", 1, 1), ("lead", "write the answer", 1, 0),
+            ("checker", "check the answer", 1, 0), ("researcher 1", "When does the Beta depot open?", 1, 1),
+            ("lead", "rewrite the answer", 1, 0)]
+    assert [(a["name"], a["task"], a["llm_calls"], a["retrieval_calls"]) for a in rec["agents"]] == work
+    assert [(c["agent"], c["task"]) for c in rec["calls"]] == [w[:2] for w in work]     # every call knows who made it
+    assert rec["llm_calls"] == 7 and rec["retrieval_calls"] == 3 and rec["sent_back"] and rec["checker_verdict"] == "sent_back"
+    assert rec["passages_read"] == 2 and rec["passage_reads"] > 2 and rec["failures"] == [] and rec["researchers"] == 2
+    assert rec["events"][0]["data"]["questions"] and rec["trace"][0].startswith("plan: ") and rec["plan"]
+    assert rec["search_s"] >= 0 and rec["model_s"] >= 0 and rec["revision_count"] == 1
+    assert "agent" not in next(r for r in h.records(cfg) if r["mode"] == "agentic")["calls"][0]
+    answers = [p for p in server.prompts if SHARED_RULES.system in p[0]["content"]]
+    assert all(p[1]["content"].endswith(SHARED_RULES.closing) for p in answers)
+    assert len({p[0]["content"].split("\n")[0] for p in server.prompts if p[0]["content"].startswith("Request")}) == 12
+
+
+def test_calls_are_tied_to_their_agents_when_a_reply_is_broken_or_an_agent_fails(locked_file, tmp_path):
+    class Broken(SentBack):
+        def complete(self, messages, **kwargs):
+            result = super().complete(messages, **kwargs)
+            if "You check a draft" in messages[0]["content"]:
+                result.text = "no JSON"
+            if "You are a researcher" in messages[0]["content"] and "Question: When does Beta open?" in messages[1]["content"]:
+                raise LLMTimeoutError("slow")
+            return result
+
+    cfg = _team_config(tmp_path, modes=["team"], case_ids=["D1"])
+    h.run(cfg, Broken())
+    rec, = h.records(cfg)
+    assert [c["agent"] for c in rec["calls"]] == ["lead", "researcher 1", "researcher 2", "lead", "checker", "checker"]
+    assert [f["agent"] for f in rec["failures"]] == ["researcher 2", "checker"] and not rec["error"]
+    assert rec["calls"][2]["error"] == "LLMTimeoutError"
+
+
+def test_a_team_that_fails_is_saved_as_an_error(locked_file, tmp_path):
+    class NoPlan(h.Server):
+        team = {**h.Server.team, "You lead a team": {"nothing": 1}}
+
+    cfg = _team_config(tmp_path, modes=["team"])
+    h.run(cfg, NoPlan())
+    assert all("the lead's plan failed" in r["error"] and r["failures"][0]["agent"] == "lead" for r in h.records(cfg))
+
+
+def test_a_server_failure_inside_the_team_stops_the_run(locked_file, tmp_path):
+    cfg = _team_config(tmp_path, modes=["team"])
+    with pytest.raises(LLMUnavailableError, match="D1 .team."):            # a researcher's failure, which the team survives
+        h.run(cfg, h.Server(fail_at=3, error=LLMUnavailableError("down")))
+    assert not h.records(cfg)
+
+
+def test_a_run_where_the_team_has_other_limits_is_refused(tmp_path, monkeypatch):
+    assert runner.config_problem(_team_config(tmp_path)) is None
+    assert "same limits" in runner.config_problem(_team_config(tmp_path, max_revisions=2))
+    assert "can't return 13" in runner.config_problem(_team_config(tmp_path, modes=["team"], top_k=13))
+    real = runner.team_settings
+    for name, value in (("passages_per_search", 10), ("max_evidence", 20), ("time_budget_s", 900.0), ("answer_rules", None),
+                        ("max_corrections", 0)):
+        monkeypatch.setattr(runner, "team_settings", lambda cfg, n=name, v=value: replace(real(cfg), **{n: v}))
+        assert "same limits" in runner.config_problem(_team_config(tmp_path))
+        assert "same limits" in runner.config_problem(_team_config(tmp_path, modes=["standard", "team"]))
+
+
+def test_the_window_check_covers_the_longest_prompt_of_every_member_of_the_team(tmp_path):
+    chunks = [{"text": f"{i}.2 " * 150, "source": "a.txt", "loc": "txt", "chunk_id": str(i)} for i in range(20)]
+    cfg = _team_config(tmp_path, modes=["team"])
+    needed = runner.team_prompts(cfg, "Why? " * 60, runner.densest_passages(cfg, chunks))
+    assert set(needed) == {"lead", "researcher", "checker"} and min(needed.values()) > 12 * 300
+    longest = max(needed.values())
+    case = dataset.Case.model_validate(h.case("D1", "Why? " * 60))
+    runner.check_window(_team_config(tmp_path, modes=["team"], num_ctx=longest), [case], chunks)
+    with pytest.raises(ValueError, match=f"{longest:,} tokens"):
+        runner.check_window(_team_config(tmp_path, modes=["team"], num_ctx=longest - 1), [case], chunks)
+
+
+def test_no_prompt_of_the_team_is_longer_than_the_window_check_says(locked_file, tmp_path):
+    """The longest replies the answer limit allows, twice broken, with real prompts from the team itself."""
+    words = "The depot opens at seven in the morning. " * 114                # about 1,024 tokens
+    corpus = dataset.question_set("large").corpus_dir
+    manifest = json.loads((corpus / "MANIFEST.json").read_text())
+    for i in range(20):
+        text = f"The Alpha and Beta depot number {i} opens at seven in the morning, and visitors sign in at the front desk. " * 7
+        (corpus / f"d{i}.txt").write_text(text)
+        manifest["files"][f"corpus/d{i}.txt"] = hashlib.sha256(text.encode()).hexdigest()
+    (corpus / "MANIFEST.json").write_text(json.dumps(manifest))
+
+    class Wordy(SentBack):
+        broken = ""
+
+        def complete(self, messages, **kwargs):
+            result = super().complete(messages, **kwargs)
+            text = messages[0]["content"]
+            if self.broken and self.broken in text:
+                result.text = '{"verdict": "' + words
+            elif SHARED_RULES.system in text:
+                result.text = words + "[1]"
+            return result
+
+    longest = {}
+    for role, start in (("lead", ""), ("researcher", "You are a researcher"), ("checker", "You check a draft")):
+        cfg = _team_config(tmp_path, modes=["team"], case_ids=["D1"], out_dir=str(tmp_path / role), num_ctx=16384)
+        server = Wordy()
+        server.broken = start
+        h.run(cfg, server)
+        rec, = h.records(cfg)
+        longest[role] = max(c["estimated_tokens"] for c in rec["calls"] if c["agent"].split()[0] == role) + 1024
+        chunks = runner.r.load_tfidf(str(tmp_path / role / "index"))[2]
+        said = runner.team_prompts(cfg, h.DEV[0]["question"], runner.densest_passages(cfg, chunks))
+        assert longest[role] <= said[role], role
+
+
 # --- crashes and resuming ---------------------------------------------------
 
 def _keys(recs):
@@ -536,3 +742,22 @@ def test_a_question_missing_from_one_approach_does_not_break_the_comparison_tabl
     h.run(h.config_for(tmp_path))
     out = compare.build([("a", tmp_path / "run")], tmp_path / "cmp", labels="1.0")
     assert out["case_detail"]["everything"]["D1"] == {"a": "1/1"} and out["scorer_effect"] == {}
+
+
+def test_the_team_appears_in_the_reports_of_runs_that_have_it(locked_file, tmp_path):
+    for name, modes in (("with", ["standard", "agentic", "team"]), ("without", ["standard", "agentic"])):
+        h.run(h.config_for(tmp_path, modes=modes, out_dir=str(tmp_path / name)), SentBack())
+    out = report.build(tmp_path / "with")
+    assert {"team_vs_standard", "team_vs_agentic"} <= set(out["comparisons"])
+    assert out["team"]["checker_verdicts"] == {"sent_back": 4} and out["team"]["passages_read"] == 2
+    md = (tmp_path / "with/report.md").read_text()
+    assert "## Team" in md and "one after another" in md and "| Metric | standard | agentic | team |" in md
+    row = json.loads((tmp_path / "with/scored_rows.jsonl").read_text().splitlines()[0])
+    assert "position" in row and any("agents" in json.loads(x) for x in (tmp_path / "with/scored_rows.jsonl").read_text().splitlines())
+    without = report.build(tmp_path / "without")
+    assert "team" not in without and "team" not in (tmp_path / "without/report.md").read_text().lower()
+    both = compare.build([("a", tmp_path / "with"), ("b", tmp_path / "with")], tmp_path / "cmp", "1.0")
+    assert set(both["team_comparisons"]) == {"team_vs_standard", "team_vs_agentic"} and "team@a" in both["summary"]
+    assert "## Team vs the others" in (tmp_path / "cmp/comparison.md").read_text()
+    old = compare.build([("a", tmp_path / "without")], tmp_path / "cmp2", "1.0")
+    assert "team_comparisons" not in old and "team" not in (tmp_path / "cmp2/comparison.md").read_text().split("## Summary")[1].lower()

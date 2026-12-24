@@ -3,6 +3,7 @@ evals/runner.py — Run a question set through the approaches being compared.
 
     standard      one search, one answer
     agentic       the agent
+    team          a lead, up to three researchers and a checker
     everything    no search: every document of the set in one prompt
     no_documents  the bare question, to see what the model already knows; never compared
     original      the code before the upgrade
@@ -39,6 +40,17 @@ import config
 import ingest
 import retriever as r
 from agent import AgentSettings, run_agent
+from agent.team import MAX_NAMED_DOCUMENTS, TeamSettings, run_team
+from agent.team_prompts import (
+    MAX_NOTES,
+    MAX_PROBLEMS,
+    MAX_QUESTION_CHARS,
+    CheckReply,
+    ResearchNotes,
+    check_messages,
+    correction_feedback,
+    research_messages,
+)
 from agent.tools import HybridSearchArgs
 from agent.verifier import numeric_mismatches
 from answer_rules import ANSWER_LINE, SHARED_RULES, AnswerRules, without_answer_line
@@ -50,7 +62,7 @@ from llm import ChatModel, LLMError, LLMUnavailableError
 from llm.ollama import OllamaChatModel
 
 REPO = EVALS.parent
-MODES = ("original", "standard", "agentic", "everything", "no_documents")
+MODES = ("original", "standard", "agentic", "team", "everything", "no_documents")
 ANSWER_ROOM = 1024          # tokens kept free for the answer when a run sets no answer limit
 MAX_PIECES = 999            # citation IDs have at most three digits (citations.CITE_RE)
 REREAD_QUESTION = "Reply with the single word OK."
@@ -90,11 +102,11 @@ class EvalConfig:
     fair: Optional[bool] = None
     # Limits, the same for every approach. None becomes the app's own value, or in a fair run the
     # value on the right.
-    max_evidence: Optional[int] = None           # passages the agent may read in all; fair: top_k
+    max_evidence: Optional[int] = None           # passages an answer may be written from; fair: top_k
     num_ctx: Optional[int] = None                # context window; fair: 8192
     answer_tokens: Optional[int] = None          # longest reply to any call; fair: 1024. App: no limit
     call_timeout_s: Optional[float] = None       # fair: 600
-    agent_timeout_s: Optional[float] = None      # fair: 600
+    agent_timeout_s: Optional[float] = None      # for one answer of the agent or the team; fair: 600
     think: Optional[bool] = None                 # fair: False. App: the model decides
     sampling: Optional[dict] = None              # fair: SAMPLING. App: the model's own
 
@@ -126,6 +138,24 @@ class EvalConfig:
 _MAY_CHANGE = {"out_dir", "modes", "repeats", "case_ids", "tags", "label"}
 
 
+def agent_settings(cfg: EvalConfig) -> AgentSettings:
+    return AgentSettings(max_revisions=cfg.max_revisions, simple_k=cfg.top_k, max_evidence=cfg.max_evidence,
+                         time_budget_s=cfg.agent_timeout_s, answer_rules=cfg.rules)
+
+
+def team_settings(cfg: EvalConfig) -> TeamSettings:
+    """The agent's limits. The team has one round of corrections at most, whatever max_revisions says."""
+    return TeamSettings(passages_per_search=cfg.top_k, max_evidence=cfg.max_evidence, time_budget_s=cfg.agent_timeout_s,
+                        max_corrections=min(cfg.max_revisions, 1), answer_rules=cfg.rules)
+
+
+def _same_limits(cfg: EvalConfig) -> bool:
+    """Whether the team works under the agent's limits. All others are the model's, which everyone shares."""
+    agent, team = agent_settings(cfg), team_settings(cfg)
+    return (agent.simple_k, agent.max_evidence, agent.time_budget_s, agent.answer_rules, agent.max_revisions) == (
+        team.passages_per_search, team.max_evidence, team.time_budget_s, team.answer_rules, team.max_corrections)
+
+
 def config_problem(cfg: EvalConfig) -> Optional[str]:
     unknown = [m for m in cfg.modes if m not in MODES]
     if unknown:
@@ -134,7 +164,9 @@ def config_problem(cfg: EvalConfig) -> Optional[str]:
         return "in a fair run the agent may read as many passages as the single search"
     if "original" in cfg.modes and (cfg.fair or cfg.num_ctx != config.LLM_NUM_CTX):
         return "the original code has fixed limits and its own process, so it can't join a run that sets them"
-    if "agentic" in cfg.modes:
+    if cfg.fair and "team" in cfg.modes and not _same_limits(cfg):
+        return "in a fair run the team needs the same limits as the agent: passages, time, instructions and one correction"
+    if {"agentic", "team"} & set(cfg.modes):
         try:
             HybridSearchArgs(query="x", k=cfg.top_k)
         except ValidationError:
@@ -289,9 +321,7 @@ def run_standard(case: Case, retriever, model: ChatModel, rules: Optional[Answer
 
 
 def run_agentic(case: Case, retriever, model: ChatModel, cfg: EvalConfig) -> dict:
-    settings = AgentSettings(max_revisions=cfg.max_revisions, simple_k=cfg.top_k, max_evidence=cfg.max_evidence,
-                             time_budget_s=cfg.agent_timeout_s, answer_rules=cfg.rules)
-    res = run_agent(case.question, retriever, model, settings=settings)
+    res = run_agent(case.question, retriever, model, settings=agent_settings(cfg))
     rep = res.citations
     return {
         "answer": res.answer, "abstained": bool(rep and rep.abstained),
@@ -308,15 +338,50 @@ def run_agentic(case: Case, retriever, model: ChatModel, cfg: EvalConfig) -> dic
     }
 
 
-def run_everything(case: Case, documents: list[Document], model: MeteredModel, cfg: EvalConfig) -> dict:
+def run_team_mode(case: Case, retriever, model: MeteredModel, cfg: EvalConfig) -> dict:
+    res = run_team(case.question, retriever, model, settings=team_settings(cfg))
+    rep = res.citations
+    # The agents work one after another, and each entry counts every call it sent. So the calls can be
+    # dealt out in order, and the team doesn't need to know that it is measured.
+    makers = [a for a in res.agents for _ in range(a["llm_calls"])]
+    if len(makers) == len(model.calls):
+        for call, a in zip(model.calls, makers, strict=True):
+            call.update(agent=a["name"], task=a["task"])
+    return {
+        "answer": res.answer, "abstained": bool(rep and rep.abstained),
+        "evidence": _evidence_dicts(res.evidence), "cited_ids": rep.valid_ids if rep else [],
+        "citations": rep.to_dict() if rep else None,
+        "numeric_mismatches": _mismatches(res.answer, res.evidence, cfg.rules),
+        "status": res.status, "revision_count": res.revision_count, "llm_calls": res.llm_calls,
+        "retrieval_calls": res.retrieval_calls, "prompt_tokens": res.prompt_tokens,
+        "completion_tokens": res.completion_tokens, "latency_s": round(res.elapsed_s, 3),
+        "error": res.error or (res.status if res.status in ("failed", "timeout") else None),
+        "trace": [f"{e['node']}: {e['summary']}" for e in res.trace], "events": res.trace,
+        **{name: getattr(res, name) for name in ("plan", "agents", "failures", "researchers", "passages_read",
+                                                 "passage_reads", "sent_back", "checker_verdict")},
+    }
+
+
+def everything_tokens(cfg: EvalConfig, case: Case, documents: list[Document]) -> int:
+    """Estimated tokens of the prompt with every document. The first line has the same length for every answer."""
+    system, *rest = r.build_standard_messages(case.question, build_evidence(documents), cfg.rules)
+    line = _first_line(cfg)
+    return estimate_tokens([{**system, "content": f"{line}\n\n{system['content']}"} if line else system, *rest])
+
+
+def run_everything(case: Case, documents: list[Document], model: MeteredModel, cfg: EvalConfig,
+                   fits: Optional[bool] = None) -> dict:
     """Every document in one prompt, or a "does_not_fit" record if they are too long for the window.
+
+    fits: decided for the whole run, so that a fair run does this for every question or for none. None
+    decides it for this question alone.
 
     This is the single search with all documents in place of the passages it finds: same rules, same
     prompt (documents first, then the question) and same citation check. The one difference is that a
     citation points to a page or a whole file, not to a short passage, so it is easier to get right.
     """
     needed = model.estimate(r.build_standard_messages(case.question, build_evidence(documents), cfg.rules))
-    if needed + cfg.answer_room > cfg.num_ctx:
+    if not (needed + cfg.answer_room <= cfg.num_ctx if fits is None else fits):
         return {"status": "does_not_fit", "estimated_tokens": needed, "window": cfg.num_ctx,
                 "answer_room": cfg.answer_room, "llm_calls": 0, "retrieval_calls": 0}
     rec = run_standard(case, lambda _question: documents, model, cfg.rules)
@@ -350,7 +415,7 @@ def _first_line(cfg: EvalConfig, *parts) -> str:
 
 
 def run_case(mode: str, case: Case, repeat: int, retriever, model: ChatModel, cfg: EvalConfig,
-             documents: list[Document]) -> dict:
+             documents: list[Document], everything_fits: Optional[bool] = None) -> dict:
     """One answer, with its search time, its model time and one entry per model call."""
     line = _first_line(cfg, repeat, case.id, mode)
     search = TimedRetriever(inner=retriever)
@@ -361,15 +426,17 @@ def run_case(mode: str, case: Case, repeat: int, retriever, model: ChatModel, cf
             rec = run_standard(case, search, metered, cfg.rules)
         elif mode == "agentic":
             rec = run_agentic(case, search, metered, cfg)
+        elif mode == "team":
+            rec = run_team_mode(case, search, metered, cfg)
         elif mode == "everything":
-            rec = run_everything(case, documents, metered, cfg)
+            rec = run_everything(case, documents, metered, cfg, everything_fits)
         else:
             rec = run_no_documents(case, metered, cfg)
     except PromptTooLongError as e:
         # It would be too long every time, so it counts as an answer that failed.
         rec = {"error": f"{type(e).__name__}: {e}", "latency_s": round(time.perf_counter() - start, 3),
                "llm_calls": len(metered.calls), "retrieval_calls": search.searches}
-    if cfg.fair and search.error:                # the agent may have gone on without it
+    if cfg.fair and search.error:                # the agent or the team may have gone on without it
         raise search.error
     calls = metered.calls
     rec.update({
@@ -391,29 +458,54 @@ def run_case(mode: str, case: Case, repeat: int, retriever, model: ChatModel, cf
     return rec
 
 
+# Four approaches: each is once in every place, and once directly before and directly after each other one.
+_FOUR_ORDERS = ((0, 1, 3, 2), (1, 2, 0, 3), (2, 3, 1, 0), (3, 0, 2, 1))
+
+
 def turn_order(modes: list[str], question: int, repeat: int) -> list[str]:
     """The order of the approaches for one question (0, 1, ...) and repeat.
 
-    The start moves on with every second question and every repeat, and odd questions run the order
-    backwards. With three approaches, questions 0 to 5 use all six orders, and so does every six after
-    them, so each approach is equally often first, second and third, and before and after each other
-    one. Over three repeats, each approach takes every place once on the same question.
+    With up to three approaches, the start moves on with every second question and every repeat, and
+    odd questions run the order backwards. With three, questions 0 to 5 use all six orders, and so does
+    every six after them, so each approach is equally often first, second and third, and before and
+    after each other one. Over three repeats, each approach takes every place once on the same question.
+    With four approaches, every four questions use the four orders above, and so do four repeats.
     """
+    if len(modes) > 4:
+        raise ValueError(f"there is no balanced order for {len(modes)} approaches yet")
+    if len(modes) == 4:
+        return [modes[i] for i in _FOUR_ORDERS[(question + repeat - 1) % 4]]
     shift = (question // 2 + repeat) % len(modes) if modes else 0
     order = modes[shift:] + modes[:shift]
     return order if question % 2 == 0 else order[::-1]
 
 
-def schedule(cfg: EvalConfig, cases: list[Case]) -> Iterator[tuple[int, Case, str, int]]:
-    """(repeat, case, mode, position) for every answer, in the order they run."""
+def running_order(cfg: EvalConfig, everything_fits: bool = True) -> dict[str, list[str]]:
+    """Which approaches of a fair run take turns, and which come after them on every question.
+
+    no_documents isn't compared, and "everything" makes no model call if the documents don't fit. Among
+    the others, either would leave one approach more often behind a pause or a short prompt.
+    """
     modes = [m for m in cfg.modes if m != "original"]
+    after = [m for m in modes if m == "everything" and not everything_fits] + [m for m in modes if m == "no_documents"]
+    return {"in_turn": [m for m in modes if m not in after], "after_them": after}
+
+
+def schedule(cfg: EvalConfig, cases: list[Case], everything_fits: bool = True) -> Iterator[tuple[int, Case, str, int]]:
+    """(repeat, case, mode, position) for every answer, in the order they run.
+
+    In a fair run, the turns are counted through one question type after the other, although the questions
+    run in the order of the file. So the order is balanced within each type too, as far as its number of
+    questions allows. What isn't balanced is which question comes before which.
+    """
+    modes = [m for m in cfg.modes if m != "original"]
+    order = running_order(cfg, everything_fits)
+    turn = {c.id: i for i, c in enumerate(sorted(cases, key=lambda c: c.category))}
     for repeat in range(1, cfg.repeats + 1):
         if cfg.fair:
-            # no_documents isn't compared, so it always comes last and doesn't disturb the others.
-            compared = [m for m in modes if m != "no_documents"]
-            last = [m for m in modes if m == "no_documents"]
-            for i, c in enumerate(cases):
-                for position, mode in enumerate(turn_order(compared, i, repeat) + last, start=1):
+            for c in cases:
+                turns = turn_order(order["in_turn"], turn[c.id], repeat) + order["after_them"]
+                for position, mode in enumerate(turns, start=1):
                     yield repeat, c, mode, position
         else:
             for position, mode in enumerate(modes, start=1):
@@ -421,19 +513,57 @@ def schedule(cfg: EvalConfig, cases: list[Case]) -> Iterator[tuple[int, Case, st
                     yield repeat, c, mode, position
 
 
+def _earlier_reply(cfg: EvalConfig) -> int:
+    """Estimated tokens of a reply at the limit, when it is part of a later prompt. Estimates run up to
+    1.4 times too high (see estimate_tokens). Text with more symbols than that can still be too long.
+    That one answer then counts as an error."""
+    return cfg.answer_room * 7 // 5
+
+
+def densest_passages(cfg: EvalConfig, chunks: list[dict]) -> list:
+    """As many passages as an answer may use, those with the most tokens."""
+    longest = sorted(chunks, key=lambda c: estimate_tokens([{"role": "user", "content": c["text"]}]),
+                     reverse=True)[:cfg.top_k]
+    return build_evidence(Document(page_content=c["text"], metadata=c) for c in longest)
+
+
+def team_prompts(cfg: EvalConfig, question: str, passages: list) -> dict[str, int]:
+    """Tokens of the longest prompt of each member of the team, with room for its reply.
+
+    That is the lead's rewrite, and the second try of a researcher and of the checker after a reply
+    that wasn't valid. The prompts are the team's own, filled with the longest texts they allow.
+    """
+    reply = cfg.answer_room
+    earlier_reply = _earlier_reply(cfg)
+    full = "of " * (MAX_QUESTION_CHARS // 3)     # text at the limit, one token for three characters
+
+    def second_try(schema) -> int:               # llm/structured.py: the failed reply, what was wrong, the schema
+        return earlier_reply + 400 + estimate_tokens([{"role": "user", "content": json.dumps(schema.model_json_schema())}])
+
+    feedback = correction_feedback("", [full] * MAX_PROBLEMS, [e.eid for e in passages])
+    names = [max((e.source for e in passages), key=len, default="")] * MAX_NAMED_DOCUMENTS
+    return {
+        "lead": estimate_tokens(r.build_standard_messages(question, passages, cfg.rules, feedback)) + earlier_reply + reply,
+        "researcher": estimate_tokens(research_messages(full, names, passages, [full] * MAX_NOTES, full))
+        + second_try(ResearchNotes) + reply,
+        "checker": estimate_tokens(check_messages(question, "", passages, cited_only=False)) + earlier_reply
+        + second_try(CheckReply) + reply,
+    }
+
+
 def check_window(cfg: EvalConfig, cases: list[Case], chunks: list[dict]) -> None:
     """Stop before the first question if the longest prompt might not fit the window.
 
     The agent's longest prompt is a second try at checking an answer: the passages, the answer and the
-    failed reply. Those two count one and a half times, because estimates run up to 1.4 times too high.
-    Text with more symbols than that can still be too long. That one answer then counts as an error.
+    failed reply. The team's are in team_prompts().
     """
-    longest = sorted(chunks, key=lambda c: estimate_tokens([{"role": "user", "content": c["text"]}]),
-                     reverse=True)[:cfg.top_k]
-    passages = build_evidence(Document(page_content=c["text"], metadata=c) for c in longest)
+    passages = densest_passages(cfg, chunks)
     question = max((c.question for c in cases), key=len, default="")
-    replies = 4 if "agentic" in cfg.modes else 1
-    needed = estimate_tokens(r.build_standard_messages(question, passages, cfg.rules)) + replies * cfg.answer_room
+    needed = estimate_tokens(r.build_standard_messages(question, passages, cfg.rules)) + cfg.answer_room
+    if "agentic" in cfg.modes:
+        needed += 2 * _earlier_reply(cfg)
+    if "team" in cfg.modes:
+        needed = max(needed, *team_prompts(cfg, question, passages).values())
     if needed > cfg.num_ctx:
         raise ValueError(f"the longest prompt and its answer could need about {needed:,} tokens, more than the window of "
                          f"{cfg.num_ctx:,}. Use a larger --num-ctx, fewer --passages or a lower --answer-tokens")
@@ -548,8 +678,12 @@ def _run(cfg: EvalConfig, model_factory, embeddings, cases, progress, locked_fil
     if cfg.fair:
         check_window(cfg, selected, r.load_tfidf(index_dir)[2])
     documents: list[Document] = []
+    everything_fits = None                       # decided question by question, except in a fair run
     if "everything" in cfg.modes:
         documents = load_documents(corpus_dir)
+        if cfg.fair:
+            longest = max((everything_tokens(cfg, c, documents) for c in selected), default=0)
+            everything_fits = longest + cfg.answer_room <= cfg.num_ctx
         (run_dir / "documents.jsonl").write_text(
             "".join(json.dumps(e) + "\n" for e in _evidence_dicts(build_evidence(documents))))
 
@@ -566,6 +700,10 @@ def _run(cfg: EvalConfig, model_factory, embeddings, cases, progress, locked_fil
             "app_time_limit_s": config.AGENT_TIME_BUDGET_S, "runtime": previous.get("runtime", [])}
     if cfg.rules:
         meta["instructions"] = asdict(cfg.rules)
+    if "team" in cfg.modes:
+        meta["team"] = {k: v for k, v in asdict(team_settings(cfg)).items() if k != "answer_rules"}
+    if cfg.fair:
+        meta["order"] = running_order(cfg, everything_fits is not False)
     if documents:
         meta["everything"] = {"documents": list(dict.fromkeys(d.metadata["source"] for d in documents)),
                               "pieces": len(documents), "documents_before_question": True}
@@ -575,7 +713,7 @@ def _run(cfg: EvalConfig, model_factory, embeddings, cases, progress, locked_fil
     attempts: dict[tuple, list[dict]] = {}
     for attempt in _read_lines(attempts_path):
         attempts.setdefault(_answer_key(attempt), []).append(attempt)
-    todo = [job for job in schedule(cfg, selected) if (job[2], job[0], job[1].id) not in done]
+    todo = [job for job in schedule(cfg, selected, everything_fits is not False) if (job[2], job[0], job[1].id) not in done]
 
     warm_up = _warm_up(cfg, make_model(1)) if cfg.fair and todo else None      # not an answer, so not in the records
     if locked:
@@ -590,7 +728,7 @@ def _run(cfg: EvalConfig, model_factory, embeddings, cases, progress, locked_fil
         for repeat, c, mode, position in todo:
             if repeat != model_repeat:
                 model, model_repeat = make_model(repeat), repeat
-            rec = run_case(mode, c, repeat, retriever, model, cfg, documents)
+            rec = run_case(mode, c, repeat, retriever, model, cfg, documents, everything_fits)
             rec.update({"mode": mode, "repeat": repeat, "case_id": c.id, "category": c.category,
                         "seed": getattr(model, "seed", None), "position": position})
             if cfg.fair:

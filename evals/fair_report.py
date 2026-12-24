@@ -5,8 +5,9 @@ evals/fair_report.py — The report of the fair test, made from saved records on
         [--locked-file PATH] [--key KEY.json --marks NAME=MARKS.json ... [--settled MARKS.json]]
 
 One run per model, all on the same questions. The main result is how much more often the agent is
-right than a single search, averaged over the models. RULES says how a conclusion is reached.
-conclude() decides it for one scoring, and agree() words it.
+right than a single search, averaged over the models. If the runs have the team, two planned extras
+follow: the team against a single search, and against the agent. RULES says how a conclusion is reached.
+conclude() decides it for one scoring, and agree() words it once two readings of the answers exist.
 """
 
 from __future__ import annotations
@@ -22,15 +23,18 @@ from evals import blind
 from evals import metrics as m
 from evals.report import load_rows, run_cases
 
-AGENT, SEARCH, BARE = "agentic", "standard", "no_documents"
-NAMES = {SEARCH: "Single search", AGENT: "Agent", "everything": "Paste everything", BARE: "No documents"}
+AGENT, SEARCH, TEAM, BARE = "agentic", "standard", "team", "no_documents"
+NAMES = {SEARCH: "Single search", AGENT: "Agent", TEAM: "Team", "everything": "Paste everything", BARE: "No documents"}
 RESAMPLES = 100_000
 SEED = 20261223
 LEVEL = 0.05                # shared out equally over the models for their own results
+TEAM_LEVEL = LEVEL / 2      # for each of the two extra comparisons
+EXTRAS = {"team_vs_search": (TEAM, SEARCH), "team_vs_agent": (TEAM, AGENT)}
 WORTH = 0.10                # a gain of 10 points
 SCORER = "scoring 2.0"
 NOT_SHOWN = "not shown"
 DEPENDS = "depends on the scoring"
+WAITING = "waiting for the two readings"
 
 RULES = [
     "A **difference** is the share of answers the agent got right minus the share a single search got right, "
@@ -49,12 +53,20 @@ RULES = [
     f"Everything else is **{NOT_SHOWN}**. That means this test can't tell, not that the two do as well as each other.",
     "Whether there is a clear difference and whether the agent is worth it are compared between the scorings one by "
     f"one. If the scorings don't agree on one of them, that part \"{DEPENDS}\".",
+    f"Nothing is concluded from {SCORER} alone. Until two readers have marked every answer, the result is "
+    f"\"{WAITING}\". After that, a difference is only called clear if {SCORER} and both readings show it.",
     "An answer that takes longer than the time limit counts as wrong and isn't asked again. An agent that runs out of "
     "time while improving an answer also counts as wrong, although it had a first version.",
     "A prompt too long for the window counts as a wrong answer. A lost connection or an error from the model server "
     "stops the run, and the answer is asked again. It only counts as wrong if the same answer fails the same way again "
     "while the server works.",
 ]
+TEAM_RULE = (
+    "**The team** has two planned extra comparisons: with a single search, and with the agent. They don't change the main "
+    "result. They follow the same rules, but two comparisons give two chances of a lucky result, so each of the two gets "
+    "2.5%: a 97.5% range on the average over the models, and an exact test below 0.025. For one model on its own, that 2.5% "
+    "is divided by the number of models. Everything else in this report is description and names no winner."
+)
 
 
 # --- statistics -------------------------------------------------------------
@@ -114,13 +126,14 @@ def _result(units: dict[str, int], scale: int, level: float) -> dict:
             "parts": parts, "conclusion": agree([parts])}
 
 
-def compare(right: dict, names: list[str], questions: list[str], repeats: int) -> dict:
-    """The agent against a single search: averaged over the models, and for each model."""
-    units = {name: {q: sum(right[name, AGENT, q, n] - right[name, SEARCH, q, n] for n in range(1, repeats + 1))
+def compare(right: dict, names: list[str], questions: list[str], repeats: int, one: str = AGENT, other: str = SEARCH,
+            level: float = LEVEL) -> dict:
+    """One approach against another: averaged over the models, and for each model."""
+    units = {name: {q: sum(right[name, one, q, n] - right[name, other, q, n] for n in range(1, repeats + 1))
                     for q in questions} for name in names}
     total = {q: sum(units[name][q] for name in names) for q in questions}
-    return {"average": _result(total, repeats * len(names), LEVEL),
-            "models": {name: _result(units[name], repeats, LEVEL / len(names)) for name in names}}
+    return {"average": _result(total, repeats * len(names), level),
+            "models": {name: _result(units[name], repeats, level / len(names)) for name in names}}
 
 
 # --- reading the runs -------------------------------------------------------
@@ -154,6 +167,9 @@ def load(runs: list[tuple[str, Path]], labels: str, locked_file: Optional[str]) 
             raise ValueError(f"{name} isn't finished or has extra answers: {len(found)} answers, {len(expected)} expected")
         if len({start["digest"] for start in _starts(metas[name])}) > 1:
             raise ValueError(f"{name} was continued with another model (digest)")
+    without_team = [name for name in metas if TEAM not in metas[name]["config"]["modes"]]
+    if 0 < len(without_team) < len(metas):
+        raise ValueError(f"{', '.join(without_team)} has no {TEAM} answers, and the other runs do")
     for field in ("commit", "ollama_version"):
         used = {start[field] for meta in metas.values() for start in _starts(meta)}
         if len(used) > 1:
@@ -176,6 +192,20 @@ def load(runs: list[tuple[str, Path]], labels: str, locked_file: Optional[str]) 
 def _mean(values: Iterable) -> Optional[float]:
     kept = [v for v in values if v is not None]
     return sum(kept) / len(kept) if kept else None
+
+
+def _teamwork(answers: list[dict]) -> dict:
+    """What the agents of the team did. A failure can be survived, so it isn't always a failed answer."""
+    failures = [f for r in answers for f in r.get("failures") or []]
+    return {
+        "searches": _mean(r.get("retrieval_calls") for r in answers),
+        "passages_read": _mean(r.get("passages_read") for r in answers),
+        "passage_reads": _mean(r.get("passage_reads") for r in answers),
+        "sent_back": sum(bool(r.get("sent_back")) for r in answers),
+        "answers_with_failures": sum(bool(r.get("failures")) for r in answers),
+        "failures": dict(sorted(Counter(f["agent"] for f in failures).items())),
+        "what_failed": dict(sorted(Counter(f"{f['agent']}: {f['what'].split(':')[0]}" for f in failures).items())),
+    }
 
 
 def _costs(rows: list[dict]) -> dict:
@@ -205,18 +235,26 @@ def _costs(rows: list[dict]) -> dict:
         "read_again_s": m.percentile([v for r in reread if (v := r["reread"].get("prompt_s")) is not None], 50),
         "does_not_fit": {"answers": len(unfit), "estimated_tokens": max(r["estimated_tokens"] for r in unfit),
                          "window": unfit[0]["window"], "answer_room": unfit[0]["answer_room"]} if unfit else None,
+        **({"team": _teamwork(answers)} if any(r["mode"] == TEAM for r in answers) else {}),
     }
 
 
-def _readings(key_file: Optional[str], marks_files: list[tuple[str, str]], settled_file: Optional[str]) -> tuple:
+def _to_read(rows: dict[str, list[dict]]) -> list[str]:
+    """The approaches that wrote answers, without the bare question, which isn't one."""
+    return [mode for mode in NAMES if mode != BARE
+            and any(blind.needs_a_mark(row, [mode]) for run_rows in rows.values() for row in run_rows)]
+
+
+def _readings(rows: dict[str, list[dict]], key_file: Optional[str], marks_files: list[tuple[str, str]],
+              settled_file: Optional[str]) -> tuple:
     """The key, {reader: marks}, and how many answers were read, marked differently and settled by a person."""
     if not marks_files and not settled_file:
         return {}, {}, None
     if not key_file:
         raise ValueError("marks need the key file that was written with the answers (--key)")
     key = json.loads(Path(key_file).read_text())
-    if not {AGENT, SEARCH} <= set(key["modes"]):
-        raise ValueError(f"the marks must cover both {SEARCH} and {AGENT}")
+    if (left_out := [mode for mode in _to_read(rows) if mode not in key["modes"]]):
+        raise ValueError(f"the readings leave out the answers of {', '.join(left_out)}, and every answer has to be read")
     readings: dict[str, dict] = {}
     for reader, path in marks_files:
         if reader in readings or reader == "settled":
@@ -245,7 +283,8 @@ def build(runs: list[tuple[str, Path]], out_dir: Path, labels: str = "1.0", lock
 
     scorings = {SCORER: {(name, r["mode"], r["case_id"], r["repeat"]): bool(r["keyword_correct"])
                          for name in names for r in rows[name] if r.get("status") != "does_not_fit"}}
-    key, readings, counts = _readings(key_file, list(marks_files), settled_file)
+    key, readings, counts = _readings(rows, key_file, list(marks_files), settled_file)
+    extras = EXTRAS if TEAM in cfg["modes"] else {}
     for reader, marks in readings.items():
         for mixed, words in ((True, "right"), (False, "wrong")):
             scorings[f"{reader}, partly right counts as {words}"] = blind.apply_marks(rows, key, marks, mixed)
@@ -260,14 +299,26 @@ def build(runs: list[tuple[str, Path]], out_dir: Path, labels: str = "1.0", lock
                 cell[1] += 1
         results[label] = {"right": tally.pop("all"), "by_type": dict(sorted(tally.items())),
                           **compare(right, names, questions, cfg["repeats"])}
+        if extras:
+            results[label]["extras"] = {extra: compare(right, names, questions, cfg["repeats"], one, other, TEAM_LEVEL)
+                                        for extra, (one, other) in extras.items()}
 
-    def overall(pick) -> str:
-        return agree([pick(r)["parts"] for r in results.values()])
+    waiting = len(readings) < 2
+
+    def overall(pick) -> dict:
+        """The conclusions of one comparison over all scorings."""
+        compared = [pick(r) for r in results.values()]
+        found = [[c["average"] for c in compared], *([c["models"][name] for c in compared] for name in names)]
+        if waiting:
+            for result in (r for group in found for r in group):
+                result["conclusion"] = WAITING
+        average, *models = [WAITING if waiting else agree([r["parts"] for r in group]) for group in found]
+        return {"conclusion": average, "model_conclusions": dict(zip(names, models, strict=True))}
 
     out = {
         "questions": {"set": cfg["question_set"], "part": cfg["part"], "count": len(questions), "repeats": cfg["repeats"]},
-        "conclusion": overall(lambda r: r["average"]),
-        "model_conclusions": {name: overall(lambda r, n=name: r["models"][n]) for name in names},
+        **overall(lambda r: r),
+        **({"extras": {extra: overall(lambda r, x=extra: r["extras"][x]) for extra in extras}} if extras else {}),
         "models": {name: {**metas[name]["environment"]["model"], "commit": metas[name]["environment"]["git_commit"],
                           "app_time_limit_s": metas[name]["app_time_limit_s"]} for name in names},
         "settings": {k: v for k, v in cfg.items() if k not in _OWN},
@@ -282,14 +333,16 @@ def build(runs: list[tuple[str, Path]], out_dir: Path, labels: str = "1.0", lock
     return out
 
 
-def export_blind(runs: list[tuple[str, Path]], out_dir: Path, key_dir: Path, modes: list[str], labels: str = "1.0",
-                 locked_file: Optional[str] = None) -> int:
+def export_blind(runs: list[tuple[str, Path]], out_dir: Path, key_dir: Path, modes: Optional[list[str]] = None,
+                 labels: str = "1.0", locked_file: Optional[str] = None) -> int:
+    """modes: whose answers to read. The default is every approach, and the report accepts nothing less."""
     metas, rows = load(runs, labels, locked_file)
     first = next(iter(metas.values()))
     if first["config"]["part"] == "locked":
         for folder in (out_dir, key_dir):
             blind.check_private(folder)
-    return blind.export(rows, run_cases(first, labels, locked_file=locked_file), modes, out_dir, key_dir)
+    return blind.export(rows, run_cases(first, labels, locked_file=locked_file), modes or _to_read(rows), out_dir,
+                        key_dir)
 
 
 # --- wording ----------------------------------------------------------------
@@ -311,6 +364,43 @@ def _share(cell: Optional[list[int]]) -> str:
     return f"{cell[0]}/{cell[1]}" if cell else "—"
 
 
+def _conclusions(out: dict, overall: dict, pick) -> list[str]:
+    """One comparison's conclusions, by each scoring and over all of them."""
+    names = overall["model_conclusions"]
+    return _table(["Conclusion", *out["scorings"], "Overall"], [
+        ["Average over the models", *(pick(s)["average"]["conclusion"] for s in out["scorings"].values()), overall["conclusion"]],
+        *([name, *(pick(s)["models"][name]["conclusion"] for s in out["scorings"].values()), names[name]] for name in names)])
+
+
+def _differences(title: str, compared: dict) -> list[str]:
+    return [f"{title}, in points:", *_table(
+        ["", "Difference", "Range", "Questions won / lost", "Exact test", "Conclusion"],
+        [[who, _points(r["difference"]), f"{r['range']}: {_points(r['low'])} to {_points(r['high'])}",
+          f"{len(r['wins'])} / {len(r['losses'])}", f"{r['exact_test_p']:.3f}", r["conclusion"]]
+         for who, r in (("Average over the models", compared["average"]), *compared["models"].items())])]
+
+
+def _extra_title(extra: str) -> str:
+    one, other = EXTRAS[extra]
+    return f"{NAMES[one]} minus {NAMES[other].lower()}"
+
+
+def _team_section(out: dict, names: list[str]) -> list[str]:
+    md = ["## What the team did", "",
+          "The researchers ran one after another, so the waiting time below is the whole time for one answer. Running them at "
+          "the same time wasn't measured. The final answer is written from at most "
+          f"{out['settings']['max_evidence']} passages, like everyone else's. The passages read are those that all its agents "
+          "read together, each counted once. Failures are counted per agent, and the team can go on after some of them. "
+          "Calls, searches and passages are averages per answer."]
+    work = [(name, out["costs"][name][TEAM], out["costs"][name][TEAM]["team"]) for name in names]
+    md += _table(["Model", "Median wait (s)", "Model calls", "Searches", "Passages read", "Sent back by the checker",
+                  "Recorded failures"], [
+        [name, _num(c["median_s"]), _num(c["model_calls"]), _num(w["searches"]), _num(w["passages_read"]),
+         f"{w['sent_back']}/{c['answers']}", ", ".join(f"{agent} ({n})" for agent, n in w["failures"].items()) or "none"]
+        for name, c, w in work])
+    return md + [f"- {name}, {what}: {n}" for name, _, w in work for what, n in w["what_failed"].items()]
+
+
 def _markdown(out: dict) -> str:
     q, names = out["questions"], list(out["models"])
     first = out["scorings"][SCORER]["average"]
@@ -320,6 +410,11 @@ def _markdown(out: dict) -> str:
           f"{_points(first['difference'])} points compared with a single search ({first['range']} range "
           f"{_points(first['low'])} to {_points(first['high'])}, by {SCORER}).", "",
           f"{q['count']} questions, {q['repeats']} time(s) each. Question set `{q['set']}`, {q['part']} part."]
+    if "extras" in out:
+        for extra, found in out["extras"].items():
+            r = out["scorings"][SCORER]["extras"][extra]["average"]
+            md += ["", f"{_extra_title(extra)}: **{found['conclusion']}** ({_points(r['difference'])} points, {r['range']} range "
+                   f"{_points(r['low'])} to {_points(r['high'])}, by {SCORER})."]
     if len(out["scorings"]) == 1:
         md += ["", f"> **Nobody has read the answers yet.** This is by {SCORER} only, which can miss wrong answers."]
     if (read := out["readings"]) and read["differ"] is not None:
@@ -328,10 +423,9 @@ def _markdown(out: dict) -> str:
         md += ["", f"The two readings differ on {read['differ']} of {read['answers']} answers. {settled}".strip()]
     if q["part"] != "locked":
         md += ["", "> **These questions were used during development**, so this isn't the result of the fair test."]
-    md += _table(["Conclusion", *out["scorings"], "Overall"], [
-        ["Average over the models", *(s["average"]["conclusion"] for s in out["scorings"].values()), out["conclusion"]],
-        *([name, *(s["models"][name]["conclusion"] for s in out["scorings"].values()), out["model_conclusions"][name]]
-          for name in names)])
+    md += ["", "Agent minus single search:", *_conclusions(out, out, lambda s: s)]
+    for extra, found in out.get("extras", {}).items():
+        md += [f"{_extra_title(extra)}:", *_conclusions(out, found, lambda s, x=extra: s["extras"][x])]
 
     md += ["## What each approach cost", "",
            "Times are for one answer. Calls and tokens are averages per answer. An answer that failed counts as wrong. "
@@ -358,16 +452,17 @@ def _markdown(out: dict) -> str:
             md.append(f"- **{name}, {NAMES[mode].lower()}:** the first read of the documents took {c['first_read_s']:.1f} s, "
                       f"and reading them again {_num(c['read_again_s'])} s (medians).")
 
+    if "extras" in out:
+        md += ["", *_team_section(out, names)]
+
     for label, s in out["scorings"].items():
         md += ["", f"## By {label}", ""]
         read = [mode for mode in NAMES if mode != BARE and any(mode in s["right"][n] for n in names)]
         md += ["Right answers:", *_table(["Model", *(NAMES[x] for x in read)], [
             [n, *(_share(s["right"][n].get(x)) for x in read)] for n in names])]
-        md += ["Agent minus single search, in points:", *_table(
-            ["", "Difference", "Range", "Questions won / lost", "Exact test", "Conclusion"],
-            [[who, _points(r["difference"]), f"{r['range']}: {_points(r['low'])} to {_points(r['high'])}",
-              f"{len(r['wins'])} / {len(r['losses'])}", f"{r['exact_test_p']:.3f}", r["conclusion"]]
-             for who, r in (("Average over the models", s["average"]), *s["models"].items())])]
+        md += _differences("Agent minus single search", s)
+        for extra, result in s.get("extras", {}).items():
+            md += _differences(_extra_title(extra), result)
         md += ["By question type. There are too few of each to compare the approaches:", *_table(
             ["Type", "Model", *(NAMES[x] for x in read)],
             [[kind, n, *(_share(by[n].get(x)) for x in read)] for kind, by in s["by_type"].items() for n in names])]
@@ -389,7 +484,7 @@ def _markdown(out: dict) -> str:
          len(c["to_check_by_hand"]), c["line_missing"], c["line_too_long"], c["prompt_may_be_cut"], c["thinking_found"]]
         for name, mode, c in every])
 
-    md += ["## How the conclusions are reached", "", *(f"- {rule}" for rule in RULES),
+    md += ["## How the conclusions are reached", "", *(f"- {rule}" for rule in (*RULES, *([TEAM_RULE] if "extras" in out else []))),
            "", "## The runs", ""]
     md += [f"- {name}: `{x['name']}`, digest `{x['digest']}`, commit `{x['commit']}`" for name, x in out["models"].items()]
     s = out["settings"]

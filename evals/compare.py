@@ -19,9 +19,10 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from evals import metrics as m
-from evals.report import _fmt, load_rows, run_cases
+from evals.report import _fmt, load_rows, run_cases, team_info
 
-MODES = ("standard", "agentic")          # always shown; "everything" joins them when a run has it
+MODES = ("standard", "agentic")          # always shown
+OPTIONAL = ("team", "everything")        # shown when a run has them
 # Scorer steps: each row changes one thing relative to the row above.
 SCORER_STEPS = (
     ("1.0", "1.1", "labels 1.0 (as approved), scoring 1.1 (= official 1.0 scores)"),
@@ -68,7 +69,8 @@ def build(runs: list[tuple[str, Path]], out_dir: Path, labels: str = "1.3",
     sets = {(c.get("question_set", "small"), c.get("part", "dev")) for c in configs}
     if len(sets) > 1:
         raise ValueError(f"these runs used different questions: {', '.join(' '.join(s) for s in sorted(sets))}")
-    modes = MODES + (("everything",) if any(r["mode"] == "everything" for n in names for r in loaded[n][1]) else ())
+    found = {r["mode"] for n in names for r in loaded[n][1]}
+    modes = MODES + tuple(mode for mode in OPTIONAL if mode in found)
     tagged = []
     for i, (n, _) in enumerate(runs):
         for r in loaded[n][1]:
@@ -114,6 +116,10 @@ def build(runs: list[tuple[str, Path]], out_dir: Path, labels: str = "1.3",
            "verifier_confusion": {n: m.verifier_confusion(rs) for n, rs in agent_rows.items()},
            "environments": {n: loaded[n][0]["environment"] for n in names},
            "runtime": {n: loaded[n][0].get("runtime") for n in names}}
+    if "team" in modes:
+        out["team_comparisons"] = {f"team_vs_{other}": {n: m.paired_comparison(tagged, f"team@{n}", f"{other}@{n}") for n in names}
+                                   for other in MODES}
+        out["team"] = {n: team_info([r for r in tagged if r["mode"] == f"team@{n}"]) for n in names}
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "comparison.json").write_text(json.dumps(out, indent=2, default=str))
     (out_dir / "comparison.md").write_text(_markdown(out, names, all_cols, categories))
@@ -166,6 +172,15 @@ def _markdown(out: dict, names: list[str], cols: list[str], categories: list[str
                   f"{len(comp['losses'])} ({', '.join(comp['losses']) or '—'}) · both right "
                   f"{len(comp['ties_both_right'])} · both wrong {len(comp['ties_both_wrong'])} · sign test p = "
                   f"{_fmt(comp['sign_test_p'])} (reference only)")
+    if "team_comparisons" in out:
+        md += ["", "## Team vs the others (majority over repeats)", ""]
+        for name, by_run in out["team_comparisons"].items():
+            for n, comp in by_run.items():
+                md.append(f"- {n}, {name.replace('_', ' ')}: wins {len(comp['wins'])} ({', '.join(comp['wins']) or '—'}) · losses "
+                          f"{len(comp['losses'])} ({', '.join(comp['losses']) or '—'}) · sign test p = {_fmt(comp['sign_test_p'])} "
+                          "(reference only)")
+        md += [f"- {n}: statuses {t['statuses']} · the checker {t['checker_verdicts']} · failures {t['failures'] or 'none'}"
+               for n, t in out["team"].items()]
     md += ["", "## Agentic workflow", ""]
     for n in names:
         cm = out["verifier_confusion"][n]

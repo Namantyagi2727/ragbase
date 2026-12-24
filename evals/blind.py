@@ -37,6 +37,9 @@ from evals.dataset import Case
 MARKS = ("right", "mixed", "wrong")
 SEED = 20261223
 _CITATION_RE = re.compile(rf"\s*{CITE_RE.pattern}")
+# Words that a single search has no reason to use, because nobody checks or helps it.
+_TELLS_RE = re.compile(r"\b(?:researchers?|(?:the|a) checker|(?:earlier|previous|first) (?:answer|draft)|"
+                       r"(?:corrected|revised|rewritten) answer|your feedback|sub-?questions?)\b", re.I)
 
 
 def text_to_read(answer: str) -> str:
@@ -49,7 +52,7 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _needs_a_mark(row: dict, modes: list[str]) -> bool:
+def needs_a_mark(row: dict, modes: list[str]) -> bool:
     """Failed answers count as wrong without reading, and "does_not_fit" has no answer at all."""
     return row["mode"] in modes and not row.get("error") and row.get("status") != "does_not_fit"
 
@@ -66,7 +69,11 @@ def check_private(folder: Path) -> None:
 
 
 def export(rows: dict[str, list[dict]], cases: dict[str, Case], modes: list[str], out_dir: Path, key_dir: Path) -> int:
-    """Write the two files for the scored rows of each run. Returns the number of answers to mark."""
+    """Write the two files for the scored rows of each run. Returns the number of answers to mark.
+
+    The key also lists the answers whose own words may show who wrote them. They aren't changed, because
+    the readers must see what was written, but whoever exports them should look before passing them on.
+    """
     out, key_folder = Path(out_dir).resolve(), Path(key_dir).resolve()
     if out == key_folder or out in key_folder.parents or key_folder in out.parents:
         raise ValueError("the key says who wrote what, so its folder and the reader's can't be the same or inside "
@@ -74,7 +81,7 @@ def export(rows: dict[str, list[dict]], cases: dict[str, Case], modes: list[str]
     written_by: dict[tuple[str, str], list[dict]] = {}
     for run, run_rows in rows.items():
         for row in run_rows:
-            if _needs_a_mark(row, modes):
+            if needs_a_mark(row, modes):
                 written_by.setdefault((row["case_id"], text_to_read(row["answer"])), []).append(
                     {"run": run, "mode": row["mode"], "case_id": row["case_id"], "repeat": row["repeat"]})
     order = sorted(written_by)                   # so the shuffle doesn't depend on the order of the runs
@@ -88,7 +95,9 @@ def export(rows: dict[str, list[dict]], cases: dict[str, Case], modes: list[str]
     out.mkdir(parents=True, exist_ok=True)
     key_folder.mkdir(parents=True, exist_ok=True)
     _write_answers(out / "answers_to_mark.json", answers)
-    (key_folder / "key.json").write_text(json.dumps({"modes": modes, "answers": key}, indent=1) + "\n")
+    (key_folder / "key.json").write_text(json.dumps(
+        {"modes": modes, "may_show_its_writer": [a["id"] for a in answers if _TELLS_RE.search(a["answer"])],
+         "answers": key}, indent=1) + "\n")
     return len(answers)
 
 
@@ -139,7 +148,7 @@ def apply_marks(rows: dict[str, list[dict]], key: dict, marks: dict[str, str], m
     for run, run_rows in rows.items():
         for row in run_rows:
             who = (run, row["mode"], row["case_id"], row["repeat"])
-            if _needs_a_mark(row, key["modes"]):
+            if needs_a_mark(row, key["modes"]):
                 if who not in ids or key["answers"][ids[who]]["answer_sha256"] != _sha(text_to_read(row["answer"])):
                     raise ValueError(f"the key doesn't match the answers of {run}. Were they marked from another run?")
                 out[who] = marks[ids[who]] in right

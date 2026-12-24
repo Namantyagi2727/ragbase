@@ -64,6 +64,11 @@ class Server:
     """Plays the model server: answers every kind of prompt and keeps the prompts it was sent."""
 
     backend, model, seed = "fake", "tiny", None
+    # What the team's agents reply, by the start of their instructions.
+    team = {"You lead a team": {"questions": [{"question": "When does Alpha open?", "documents": []},
+                                              {"question": "When does Beta open?", "documents": ["beta.txt"]}]},
+            "You are a researcher": {"notes": [{"passage": 1, "note": "It says when."}], "missing": "", "search_again": ""},
+            "You check a draft answer": {"problems": [], "verdict": "accept", "search_for": ""}}
 
     def __init__(self, fail_at=None, error=None):
         self.prompts = []
@@ -74,7 +79,10 @@ class Server:
         if len(self.prompts) == self.fail_at:
             raise self.error
         text = messages[0]["content"]
-        if "You plan how to answer" in text:
+        role = next((start for start in self.team if start in text), None)
+        if role:
+            reply = json.dumps(self.team[role])
+        elif "You plan how to answer" in text:
             reply = json.dumps({"route": "simple"})
         else:
             reply = "The Alpha depot opens at 7 in the morning [1]."

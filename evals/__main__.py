@@ -10,7 +10,7 @@ RAGBase evaluation command line.
 
 Another question set (evals/sets/<name>/) runs under fair conditions, with limits you can set:
 
-    python -m evals run --set large --modes standard,agentic,everything --repeats 3 --model NAME \\
+    python -m evals run --set large --modes standard,agentic,team,everything --repeats 3 --model NAME \\
         --passages 10 --num-ctx 8192 --answer-tokens 1024 --timeout 600 --out evals/results/large-dev
     python -m evals run --set large --part locked --locked-file PATH --label official ... --out DIR
 
@@ -61,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
 
     run = sub.add_parser("run", help="run benchmark cases")
     run.add_argument("--out", required=True)
-    run.add_argument("--modes", default="standard,agentic", help="any of original,standard,agentic,everything,no_documents")
+    run.add_argument("--modes", default="standard,agentic", help="any of original,standard,agentic,team,everything,no_documents")
     run.add_argument("--repeats", type=int, default=3)
     run.add_argument("--tags", default="")
     run.add_argument("--cases", default="")
@@ -143,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
     fair.add_argument("--marks", action="append", default=[], help="name=marks.json, one per reader; repeatable")
     fair.add_argument("--settled", default=None, help="a person's marks for the answers from blind-differences")
     exp.add_argument("--key-dir", required=True, help="folder for the key, which the reader must not see")
-    exp.add_argument("--modes", default="standard,agentic", help="whose answers to read")
+    exp.add_argument("--modes", default="", help="whose answers to read (default: every approach, which the report needs)")
 
     dif = sub.add_parser("blind-differences", help="the answers that two readers marked differently, for a person")
     dif.add_argument("--answers", required=True, help="answers_to_mark.json from blind-export")
@@ -239,6 +239,9 @@ def _dispatch(args: argparse.Namespace) -> int:
                                                  args.locked_file)
                 print(f"{count} answers to mark: {out_dir / 'answers_to_mark.json'}\n"
                       f"Keep this away from the reader: {key_dir / 'key.json'}")
+                if (tells := json.loads((key_dir / "key.json").read_text())["may_show_its_writer"]):
+                    print(f"{len(tells)} answer{'s' if len(tells) > 1 else ''} may show who wrote it. Look before passing them "
+                          f"on: {', '.join(tells)}")
             else:
                 out = fair_report.build(_pairs(args.run), out_dir, args.labels, args.locked_file, args.key,
                                         _pairs(args.marks), args.settled)
