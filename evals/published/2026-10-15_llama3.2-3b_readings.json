@@ -5,10 +5,10 @@
   "agentic",
   "standard"
  ],
- "how": "A language model read each different answer against the source documents, twice, in separate readings. Neither reading saw which approach wrote an answer or how the keyword check scored it. No person has marked these answers.",
+ "how": "A language model read each different answer against the source documents, twice, in separate readings. Neither reading saw which approach wrote an answer or how the keyword check scored it. The notes that the agent adds after an answer (lines starting with '>') were left out of both readings. The first reading marked most incomplete answers wrong, while the second marked some of them mixed. No person has marked these answers.",
  "marks": {
   "right": "a reader comes away with the correct answer",
-  "mixed": "the correct answer is there, but the answer also contradicts it or adds an important false statement",
+  "mixed": "partly right: the correct answer is there, but it is contradicted, incomplete or mixed with something false",
   "wrong": "the main point is missing, false or the opposite of the truth"
  },
  "answers": [

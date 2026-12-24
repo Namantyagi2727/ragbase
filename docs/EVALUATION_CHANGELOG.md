@@ -70,8 +70,9 @@ readings can be wrong too. The Original code's answers were not read.
   Standard answer.
 - **What changed:** the published finding. "No clear difference in correct
   answers" is replaced by: the agent got fewer answers right on these 42
-  questions, and how clear the gap is depends on how answers that contradict
-  themselves are counted.
+  questions, and how clear the gap is depends on how partly right answers are
+  counted. Partly right means that the right answer is there, but it is
+  contradicted, incomplete or mixed with something false.
 - **What did not change:** the saved answers, labels, scorer and keyword scores
   (99/126 Agentic, 104/126 Standard).
 - **Where:** the marks are in
@@ -98,9 +99,8 @@ The judge is supporting evidence, not ground truth.
   *(Corrected 2026-12-23: the 2026-12-22 correction was itself wrong. It relied
   on the keyword check alone, which had passed eight wrong agent answers and no
   such Standard answer. The keyword check and both readings all have the agent
-  getting fewer answers right. The gap is clear in both readings if answers
-  that contradict themselves count as wrong, and not clear if they count as
-  right. See
+  getting fewer answers right. The gap is clear in both readings if partly
+  right answers count as wrong, and not clear if they count as right. See
   [the two readings](#two-readings-of-the-published-answers-2026-12-23).)*
 - Multi-document synthesis and two-step tasks remain weak in both modes.
 - Agentic mode uses more model calls and has higher latency than Standard RAG.

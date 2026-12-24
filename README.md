@@ -180,7 +180,6 @@ measured, each separately:
 - **Verifier challenge set** (per labelled claim), **tabular security suite**
   (per case), and a calibrated local **LLM judge** used as supporting
   evidence only.
-
 - **Two readings**, per response: a language model read every Standard and
   Agentic answer against the source documents, twice, because the keyword
   check can pass a wrong answer. No person has marked all the answers.
@@ -189,7 +188,7 @@ Findings: on these 42 questions the agent got **fewer answers right** than the
 single search (Standard RAG). It also made 3.4 times the model calls and took
 about twice as long at the median (1.82 s against 0.82 s). The keyword check
 and both readings point the same way. How clear the gap is depends on how
-answers that contradict themselves are counted ([results](#results)). The
+partly right answers are counted ([results](#results)). The
 benchmark exposed two genuine agent defects — comparison questions searched
 documents in alphabetical order, and partly hedged answers were treated as
 refusals — which were fixed and re-measured in separately labelled runs.
@@ -215,20 +214,22 @@ just its answering strategy.
 **The keyword check passed wrong answers, so the answers were also read.** A
 language model read each of the 125 different Standard and Agentic answers
 (252 responses) against the source documents, twice, in separate readings. It
-did not see which approach wrote an answer or how it was scored. The keyword
-scores are unchanged and shown first:
+did not see which approach wrote an answer or how it was scored. An answer is
+**partly right** when the right answer is there, but it is contradicted,
+incomplete or mixed with something false. The keyword scores are unchanged and
+shown first:
 
-| Scored by | Answers that contradict themselves | Agentic | Standard | Difference in points (95% range) | Questions only Agentic / only Standard got right | Exact test |
+| Scored by | Partly right answers | Agentic | Standard | Difference in points (95% range) | Questions only Agentic / only Standard got right | Exact test |
 |---|---|---|---|---|---|---|
 | Keyword check | not detected | 99/126 | 104/126 | -4.0 (-11.1 to +2.4) | 1 / 2 | 1.000 |
-| First reading | count as right | 99/126 | 113/126 | -11.1 (-21.4 to -1.6) | 1 / 5 | 0.219 |
-| Second reading | count as right | 105/126 | 116/126 | -8.7 (-19.0 to +0.8) | 1 / 5 | 0.219 |
 | First reading | count as wrong | 89/126 | 107/126 | -14.3 (-24.6 to -5.6) | 0 / 8 | 0.008 |
 | Second reading | count as wrong | 91/126 | 108/126 | -13.5 (-23.8 to -4.8) | 0 / 7 | 0.016 |
+| First reading | count as right | 99/126 | 113/126 | -11.1 (-21.4 to -1.6) | 1 / 5 | 0.219 |
+| Second reading | count as right | 105/126 | 116/126 | -8.7 (-19.0 to +0.8) | 1 / 5 | 0.219 |
 
 - **The agent got fewer answers right on these 42 questions**, however they
-  are scored. If answers that contradict themselves count as wrong, both
-  readings show a clear gap. If they count as right, the gap isn't clear: one
+  are scored. If partly right answers count as wrong, both readings show a
+  clear gap. If they count as right, the gap isn't clear: one
   of the two ranges includes zero, and the exact test gives 0.219 both times.
 - **The keyword check passed eight agent answers that both readings mark
   wrong**, and no such Standard answer: C04 in 3 of 3 runs, V03 in 3 of 3 and
@@ -337,10 +338,12 @@ changes; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#updating-the-deployment).
 ## Known limitations
 
 - On the benchmark the agent got fewer answers right than Standard RAG, and it
-  costs more model calls and time. How clear the gap is depends on how answers
-  that contradict themselves are counted.
+  costs more model calls and time. How clear the gap is depends on how partly
+  right answers are counted.
 - Multi-document questions remain weak in both modes, and neither corrected
-  the false premise in question FP01 without contradicting itself.
+  the false premise in question FP01 without contradicting itself. On FP02 all
+  six Standard and Agentic answers give the right approval rule, but none says
+  that the question's premise is wrong.
 - The claim verifier is a small model: it rejects some supported claims and
   accepts some incorrect ones. Citations show provenance, not correctness.
 - Tabular Q&A answers most but not all questions in its test suite.

@@ -32,15 +32,15 @@ def test_published_figures(monkeypatch):
     got = [(s["scored_by"], s["mixed_counts"], s["right"]["agentic"], s["right"]["standard"],
             len(s["only_approach"]), len(s["only_against"]), s["p"]) for s in rd.summary()]
     assert got == [("keywords", None, 99, 104, 1, 2, 1.0),
-                   ("reading_1", True, 99, 113, 1, 5, 0.2188), ("reading_2", True, 105, 116, 1, 5, 0.2188),
-                   ("reading_1", False, 89, 107, 0, 8, 0.0078), ("reading_2", False, 91, 108, 0, 7, 0.0156)]
+                   ("reading_1", False, 89, 107, 0, 8, 0.0078), ("reading_2", False, 91, 108, 0, 7, 0.0156),
+                   ("reading_1", True, 99, 113, 1, 5, 0.2188), ("reading_2", True, 105, 116, 1, 5, 0.2188)]
 
 
 
 def test_the_tables_in_the_docs_match_the_published_files():
     names = {"keywords": "Keyword check", "reading_1": "First reading", "reading_2": "Second reading"}
-    contradictions = {None: "not detected", True: "count as right", False: "count as wrong"}
-    rows = [f"| {names[s['scored_by']]} | {contradictions[s['mixed_counts']]} "
+    partly_right = {None: "not detected", True: "count as right", False: "count as wrong"}
+    rows = [f"| {names[s['scored_by']]} | {partly_right[s['mixed_counts']]} "
             f"| {s['right']['agentic']}/{s['answers']} | {s['right']['standard']}/{s['answers']} "
             f"| {100 * s['difference']:+.1f} ({100 * s['low']:+.1f} to {100 * s['high']:+.1f}) "
             f"| {len(s['only_approach'])} / {len(s['only_against'])} | {s['p']:.3f} |" for s in rd.summary()]
@@ -73,3 +73,12 @@ def test_the_eight_wrong_answers_the_keyword_check_passed():
         wrong = sorted((a["case_id"], r["mode"]) for a in _load(rd.READINGS)["answers"] for r in a["runs"]
                        if a[reading]["mark"] == "wrong" and passed[a["case_id"], r["mode"], r["repeat"]])
         assert wrong == [("C04", "agentic")] * 3 + [("FP03", "agentic")] * 2 + [("V03", "agentic")] * 3
+
+
+def test_the_command_prints_every_scoring(monkeypatch, capsys):
+    monkeypatch.setattr(rd, "RESAMPLES", 2_000)
+    rd.main()
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 2 + 5
+    assert lines[2].startswith("| keywords | not detected | 99/126 | 104/126 |")
+    assert lines[3].startswith("| reading_1 | count as wrong | 89/126 | 107/126 |")

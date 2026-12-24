@@ -566,7 +566,9 @@ the pre-fix baseline and were not overwritten.
   *(Corrected 2026-12-23: that correction was itself wrong, because it relied
   on a keyword check that had passed eight wrong agent answers. The agent got
   fewer answers right on these 42 questions. How clear the gap is depends on
-  how answers that contradict themselves are counted; see the same file.)*
+  how partly right answers are counted: those where the right answer is there,
+  but contradicted, incomplete or mixed with something false. See the same
+  file.)*
 
 ## Phase 4 — Streamlit UI and public showcase (closed)
 
