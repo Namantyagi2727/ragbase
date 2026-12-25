@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from langchain_core.embeddings import DeterministicFakeEmbedding
 
 import config
 from agent.prompts import UNTRUSTED_NOTE
@@ -57,6 +58,29 @@ def test_search_can_be_limited_to_one_document_and_a_number(tools):
     assert {p.document for p in tools.search_documents(MEALS, "leave.txt").passages} == {"leave.txt"}
     assert len(tools.search_documents(MEALS, limit=2).passages) == 2
 
+
+
+def test_a_small_document_is_found_in_a_large_library(tmp_path):
+    many = {f"notes_{i:03}.txt": f"Meeting notes number {i} about the budget." for i in range(150)}
+    tools = open_tools(build_index(tmp_path, {**many, "small.txt": "Buyers are paid back in a month."}))
+    for question in ("refund policy", "How do refunds work?", "When does the money return?"):
+        found = tools.search_documents(question, document="small.txt").passages
+        assert [p.document for p in found] == ["small.txt"]
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_a_missing_reranking_model_is_mentioned(index, monkeypatch, works):
+    class Reranker:
+        def predict(self, pairs):
+            if not works:
+                raise OSError("not on this computer")
+            return [float(i) for i in range(len(pairs))]
+
+    monkeypatch.setattr("retriever._get_cross_encoder", lambda name: Reranker())
+    tools = t.DocumentTools(str(index), embeddings=DeterministicFakeEmbedding(size=32), reranking=True)
+    for limit in (1, 3):
+        assert ("rougher order" in tools.search_documents(MEALS, limit=limit).note) is not works
+    assert tools.search_documents(MEALS, document="travel.txt").note == ""       # one passage needs no order
 
 
 def test_no_results_say_that_this_proves_nothing(tools, monkeypatch):
@@ -111,7 +135,6 @@ def test_model_verdicts(index, status, verdict):
     "The daily meal allowance is 90 dollars.",
     "90 dollars is the daily meal allowance.",             # a leading number is not a list number
     "The daily meal allowance is 90 dollars. It is paid daily.",
-    "The daily meal allowance is 90 dollars [1].",
 ])
 def test_a_number_missing_from_the_passages_overrules_the_model(tools, claim):
     result = tools.check_claim(MEALS, claim, [find(tools)])
@@ -124,6 +147,21 @@ def test_a_number_missing_from_the_passages_overrules_the_model(tools, claim):
 ])
 def test_unusual_sentences_are_still_judged(tools, claim):
     assert tools.check_claim(MEALS, claim, [find(tools)]).verdict == "supported"
+
+
+@pytest.mark.parametrize("claim", ["The daily meal allowance is [90] dollars.", "The daily meal allowance is 45 dollars [1]."])
+def test_a_number_in_square_brackets_is_refused_instead_of_dropped(index, claim):
+    judge = Judge()
+    tools = open_tools(index, judge)
+    with pytest.raises(ToolFailure, match="without numbers in square brackets"):
+        tools.check_claim(MEALS, claim, [find(tools)])
+    assert judge.prompts == []
+
+
+def test_a_sentence_about_something_missing_is_not_hidden_behind_another(tools):
+    result = tools.check_claim(
+        MEALS, "The daily meal allowance is 45 dollars. The documents do not mention parental leave.", [find(tools)])
+    assert result.verdict == "no_verdict" and "something is missing" in result.reason
 
 
 @pytest.mark.parametrize("error,reason", [
@@ -209,7 +247,7 @@ def test_missing_and_broken_indexes_give_short_errors_without_paths(tmp_path, ca
     index = tmp_path / "index"
     tools = open_tools(index)
     for call in (tools.list_documents, lambda: tools.search_documents(MEALS)):
-        with pytest.raises(ToolFailure, match="No documents are indexed yet"):
+        with pytest.raises(ToolFailure, match="No documents are indexed yet.*python ingest.py"):
             call()
     index.mkdir()
     for name in ("manifest.json", *t.INDEX_FILES):
@@ -222,7 +260,7 @@ def test_missing_and_broken_indexes_give_short_errors_without_paths(tmp_path, ca
 
 def test_an_index_without_passages_is_reported_as_empty(tools, monkeypatch):
     monkeypatch.setattr(tools, "_load", lambda version: t._Index(version, None, {}, {}))
-    with pytest.raises(ToolFailure, match="index is empty"):
+    with pytest.raises(ToolFailure, match="index is empty.*python ingest.py"):
         tools.list_documents()
 
 
@@ -357,6 +395,23 @@ def test_only_the_protocol_reaches_standard_output():
     )
     assert done.stdout == "protocol\n"
     assert [n for n in "12345" if f"noise {n}" not in done.stderr] == []
+
+
+def test_the_real_start_keeps_noise_out_before_during_and_after_serving():
+    done = _python(
+        "import atexit, os, sys, types\n"
+        "class Server:\n"
+        "    def run(self):\n"
+        "        print('noise 1'); os.write(1, b'noise 2\\n'); atexit.register(print, 'noise 3')\n"
+        "        assert os.environ['HF_HUB_OFFLINE'] == '1'\n"
+        "        sys.stdout.buffer.write(b'protocol\\n'); sys.stdout.buffer.flush()\n"
+        "def build_server(tools):\n"
+        "    print('noise 4'); return Server()\n"
+        "sys.modules['mcp_server.server'] = types.SimpleNamespace(build_server=build_server)\n"
+        "from mcp_server.__main__ import main; main(object())",
+        env={k: v for k, v in os.environ.items() if k != "HF_HUB_OFFLINE"})
+    assert (done.returncode, done.stdout) == (0, "protocol\n"), done.stderr
+    assert [n for n in "1234" if f"noise {n}" not in done.stderr] == []
 
 
 def test_starting_without_the_package_says_what_to_install():

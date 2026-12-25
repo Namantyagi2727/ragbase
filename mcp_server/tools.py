@@ -46,6 +46,9 @@ MAX_CHECK_PASSAGES = 8
 MAX_CHECK_CHARS = 6_000        # must fit the model's context (config.LLM_NUM_CTX) with the prompt
 MAX_NAMES_IN_ERROR = 20
 
+HOW_TO_INDEX = ("Put files in RAGBase's uploaded_docs folder and run python ingest.py there. "
+                "Files uploaded in the app are not included.")
+
 Question = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_QUESTION_CHARS),
     Field(description="What you want to know, in plain words"),
@@ -96,6 +99,7 @@ class _Index:
     search: Any                  # RetrievalTools
     chunks: dict[str, dict]      # chunk_id -> stored chunk
     sizes: dict[str, int]        # document name -> number of passages
+    reranks: bool = False        # whether a second model should put the results in order
 
 
 def argument_problem(e: ValidationError) -> str:
@@ -173,7 +177,7 @@ class DocumentTools:
             version = self._version()
             if version is None:
                 self._index = None
-                raise ToolFailure("No documents are indexed yet. Build the RAGBase index, then try again.")
+                raise ToolFailure("No documents are indexed yet. " + HOW_TO_INDEX)
             if self._index is None or self._index.version != version:
                 self._index = None
                 try:
@@ -183,10 +187,10 @@ class DocumentTools:
                     raise
                 except Exception as e:
                     log.error("opening the index failed: %s", type(e).__name__)
-                    raise ToolFailure("The index could not be opened. Build it again in RAGBase, which also "
-                                      "downloads the search models it needs.") from None
+                    raise ToolFailure("The index could not be opened. Build it again with python ingest.py, which also "
+                                      "downloads the model that reads the documents.") from None
             if not self._index.chunks:
-                raise ToolFailure("The index is empty. Add documents in RAGBase and build it again.")
+                raise ToolFailure("The index is empty. " + HOW_TO_INDEX)
             return self._index
 
     def _load(self, version: tuple) -> _Index:
@@ -194,9 +198,10 @@ class DocumentTools:
         from retriever import get_retriever
 
         retriever = get_retriever(index_dir=str(self._dir), **self._options)
-        chunks = getattr(retriever, "base_retriever", retriever).chunks_meta
+        reranks = hasattr(retriever, "base_retriever")
+        chunks = retriever.base_retriever.chunks_meta if reranks else retriever.chunks_meta
         return _Index(version, RetrievalTools(retriever), {c["chunk_id"]: c for c in chunks},
-                      dict(sorted(Counter(c["source"] for c in chunks).items())))
+                      dict(sorted(Counter(c["source"] for c in chunks).items())), reranks)
 
     # -- tools ------------------------------------------------------------------
 
@@ -245,7 +250,12 @@ class DocumentTools:
             note = "No passage matched. That doesn't prove that the documents lack it."
         else:
             left_out = len(passages) - len(shown)
-            note = f"{left_out} more left out to keep the reply short." if left_out else ""
+            notes = [f"{left_out} more left out to keep the reply short."] if left_out else []
+            searched = sum(index.sizes.values()) if document is None else index.sizes[document]
+            if index.reranks and searched > 1 and "rerank_score" not in found[0].metadata:
+                notes.append("These are in a rougher order than usual, because the model that sorts them could not be "
+                             "used. It is downloaded by a search when the server runs with HF_HUB_OFFLINE=0.")
+            note = " ".join(notes)
         return SearchResult(notice=UNTRUSTED_NOTE, passages=shown, note=note)
 
     @_tool
@@ -266,6 +276,10 @@ class DocumentTools:
         second opinion. "no_verdict" means that it was not judged, for example because the model
         isn't running. It doesn't mean "not_supported".
         """
+        from citations import CITE_RE, is_absence_statement, split_claims, substantive_clauses
+
+        if CITE_RE.search(claim):    # it would be read as a citation, and a number in it would go unchecked
+            raise ToolFailure("claim: Write it without numbers in square brackets.")
         index = self._open()
         unknown = [p for p in passages if p not in index.chunks]
         if unknown:
@@ -275,8 +289,11 @@ class DocumentTools:
         if sum(len(c["text"]) for c in chunks) > MAX_CHECK_CHARS:
             raise ToolFailure(f"Those passages are too long to check together (over {MAX_CHECK_CHARS} "
                               "characters). Send fewer.")
-        v = self._verify(index, question, claim, chunks)
-        verdict, reason = _verdict(v)
+        # The claim is judged as one sentence, which would hide such a part from the agent's checks.
+        if any(is_absence_statement(s) and not substantive_clauses(s) for s in split_claims(claim)):
+            verdict, reason = "no_verdict", f"Not judged: {_MISSING}."
+        else:
+            verdict, reason = _verdict(self._verify(index, question, claim, chunks))
         return ClaimCheck(verdict=verdict, reason=reason, passages=[c["chunk_id"] for c in chunks])
 
     def _verify(self, index: _Index, question: str, claim: str, chunks: list[dict]):
@@ -318,14 +335,15 @@ def _as_cited_sentence(claim: str, eids: list[str]) -> str:
     They split an answer into sentences and drop leading digits as list numbers. A claim such
     as "90 days is the limit" would lose its number, so it is quoted when that would happen.
     """
-    from citations import CITE_RE, split_claims
+    from citations import split_claims
 
-    text = re.sub(r"[.!?]+\s+", "; ", " ".join(CITE_RE.sub(" ", claim).split())).rstrip(" .!?")
+    text = re.sub(r"[.!?]+\s+", "; ", " ".join(claim.split())).rstrip(" .!?")
     cites = f"[{', '.join(eids)}]."
     plain = f"{text} {cites}"
     return plain if split_claims(plain) == [plain] else f'"{text}" {cites}'
 
 
+_MISSING = "it says that something is missing, which passages can't confirm"
 _LLM_ERRORS = {
     "LLMUnavailableError": "the language model can't be reached. Start Ollama and try again",
     "LLMTimeoutError": "the language model took too long. Try again, or send fewer passages",
@@ -348,7 +366,7 @@ def _verdict(v) -> tuple[str, str]:
     if v.grounding == "unsupported" and v.llm_status == "completed":
         return "not_supported", numbers or "The passages don't state it, or they contradict it."
     if v.absence_claims:
-        why = "it says that something is missing, which passages can't confirm"
+        why = _MISSING
     elif v.llm_status == "skipped":
         why = "write it as one full sentence of at least four words"
     else:

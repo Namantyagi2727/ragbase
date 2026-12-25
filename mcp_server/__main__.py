@@ -34,7 +34,8 @@ def main(tools=None) -> None:
     claim_stdout()
     # Before ingest.py asks for INFO, which would log more than is needed here.
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(name)s: %(message)s")
-    # The models were downloaded when the index was built: don't ask Hugging Face for them again.
+    # Don't ask Hugging Face for the models at every start. Building the index has downloaded the one that
+    # reads documents. The one that sorts results may be missing, and then search_documents says so.
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
     try:
         from mcp_server.server import build_server

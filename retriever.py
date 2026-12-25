@@ -173,9 +173,11 @@ class HybridRetriever(BaseRetriever):
     def _semantic_ids(self, query: str, pool: int, sources: Optional[set]) -> list[str]:
         kwargs: dict = {}
         if sources:
+            # FAISS filters after it searches, so it must rank every passage in the index.
+            # A smaller fetch_k can miss most of a document in a large library.
             kwargs = {
                 "filter": lambda md: md.get("source") in sources,
-                "fetch_k": max(pool * 5, 100),
+                "fetch_k": len(self.chunks_meta),
             }
         docs = self.vectorstore.similarity_search(query, k=pool, **kwargs)
         return [d.metadata["chunk_id"] for d in docs if d.metadata.get("chunk_id") in self._by_id]
