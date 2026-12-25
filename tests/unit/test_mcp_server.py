@@ -15,6 +15,7 @@ from mcp import Client, StdioServerParameters, stdio_client  # noqa: E402
 
 from llm import LLMUnavailableError  # noqa: E402
 from mcp_server.server import build_server  # noqa: E402
+from mcp_server.tools import _Index  # noqa: E402
 from tests.unit.mcp_helpers import DOCS, Judge, build_index, open_tools  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -90,9 +91,30 @@ def test_wrong_arguments_are_errors_the_model_can_read(index, arguments, expecte
     assert expected in message and "SECRET" not in message
 
 
+@pytest.mark.parametrize("tool,arguments,expected", [
+    ("search_documents", {"question": "SECRET" * 100}, "question: String should have at most 300 characters"),
+    ("search_documents", {"question": {"SECRET": 1}}, "question: Input should be a valid string"),
+    ("search_documents", {}, "question: Field required"),
+    ("check_claim", {"question": MEALS, "claim": CLAIM, "passages": ["SECRET"]}, "passages.0: String should match pattern"),
+    ("check_claim", {"question": MEALS, "claim": CLAIM, "passages": []}, "passages: List should have at least 1 item"),
+])
+def test_an_argument_error_is_one_short_line_without_what_was_sent(index, caplog, tool, arguments, expected):
+    caplog.set_level("DEBUG")
+    message = failure(call(open_tools(index), tool, **arguments))
+    assert message.startswith(expected) and "\n" not in message and len(message) < 200
+    assert not [word for word in ("SECRET", "http", "input_value") if word in message]
+    assert "SECRET" not in caplog.text
+
+
 def test_missing_index(tmp_path):
     message = failure(call(open_tools(tmp_path / "none"), "list_documents"))
     assert "No documents are indexed yet" in message and str(tmp_path) not in message
+
+
+def test_empty_index(index, monkeypatch):
+    tools = open_tools(index)
+    monkeypatch.setattr(tools, "_load", lambda version: _Index(version, None, {}, {}))
+    assert "index is empty" in failure(call(tools, "list_documents"))
 
 
 def test_ollama_stopped_is_no_verdict(index):

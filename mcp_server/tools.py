@@ -98,6 +98,12 @@ class _Index:
     sizes: dict[str, int]        # document name -> number of passages
 
 
+def argument_problem(e: ValidationError) -> str:
+    """The first wrong argument in one line. Not str(e): it repeats the value that was sent."""
+    first = e.errors(include_input=False, include_url=False)[0]
+    return f"{'.'.join(map(str, first['loc']))}: {first['msg']}"
+
+
 def _tool(fn):
     """Check the arguments, and let nothing but a ToolFailure out."""
     checked = validate_call(fn)
@@ -109,9 +115,7 @@ def _tool(fn):
         except ToolFailure:
             raise
         except ValidationError as e:
-            # Not str(e): it repeats the value that was sent.
-            first = e.errors(include_input=False, include_url=False)[0]
-            raise ToolFailure(f"{'.'.join(map(str, first['loc']))}: {first['msg']}") from None
+            raise ToolFailure(argument_problem(e)) from None
         except Exception as e:
             # Only the type: a message can hold a path or a document's text.
             log.error("%s failed: %s", fn.__name__, type(e).__name__)

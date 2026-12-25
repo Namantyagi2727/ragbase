@@ -41,7 +41,7 @@ def main(tools=None) -> None:
     except ModuleNotFoundError as e:
         if e.name != "mcp":
             raise
-        sys.exit("The MCP server needs one more package: pip install 'mcp>=2.4,<3'")
+        sys.exit("The MCP server needs one more package: pip install 'mcp>=2.3,<3'")
     from mcp_server.tools import DocumentTools
 
     build_server(tools or DocumentTools()).run()
