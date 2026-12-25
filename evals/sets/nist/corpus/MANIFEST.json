@@ -15,5 +15,47 @@
     "corpus/nist_digital_identity_2025.txt": "Digital Identity Guidelines (base volume), 2025",
     "corpus/nist_identity_proofing_2017.txt": "Enrollment and Identity Proofing (volume A), 2017",
     "corpus/nist_identity_proofing_2025.txt": "Identity Proofing and Enrollment (volume A), 2025"
+  },
+  "locked": {
+    "sha256": "2c6a1b43bba4707fe898ce8e944297ee2f5fa1098af9a975e9574590fa71b149",
+    "repeats": 1,
+    "modes": [
+      "standard",
+      "agentic",
+      "team",
+      "everything",
+      "no_documents"
+    ],
+    "models": 3,
+    "settings": {
+      "temperature": 0.1,
+      "base_seed": 1000,
+      "top_k": 12,
+      "candidate_pool": 50,
+      "reranking": true,
+      "embed_model": "all-MiniLM-L6-v2",
+      "chunk_size": 1200,
+      "chunk_overlap": 150,
+      "title_lines": true,
+      "search_device": "cpu",
+      "rerank_model": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+      "max_revisions": 1,
+      "fair": true,
+      "max_evidence": 12,
+      "num_ctx": 12288,
+      "answer_tokens": 1024,
+      "call_timeout_s": 600.0,
+      "agent_timeout_s": 600.0,
+      "think": false,
+      "sampling": {
+        "top_k": 40,
+        "top_p": 0.9,
+        "min_p": 0.0,
+        "repeat_penalty": 1.0,
+        "repeat_last_n": 64,
+        "presence_penalty": 0.0,
+        "frequency_penalty": 0.0
+      }
+    }
   }
 }
