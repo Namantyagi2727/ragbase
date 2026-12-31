@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import type { ResultsData } from "./data.ts";
+import type { FairData, ResultsData } from "./data.ts";
 import { answer, clearSentence, groupQuestions, shownScoring, timeSentence } from "./results.ts";
+import { FairTest } from "./FairTest.tsx";
 import { NumbersTable } from "./NumbersTable.tsx";
 import { ScoreTable } from "./ScoreTable.tsx";
 import { WaitChart } from "./WaitChart.tsx";
 
-interface Props { data: ResultsData; races: string[]; repo: string }
+interface Props { fair: FairData; earlier: ResultsData; races: string[]; repo: string }
 
-export function ResultsView({ data, races, repo }: Props) {
+export function ResultsView({ fair, earlier, races, repo }: Props) {
   const [table, setTable] = useState(false);
   const scores = useRef<HTMLHeadingElement>(null);
-  const { approaches } = data;
-  const result = data.results[0]!;
+  const { approaches } = earlier;
+  const result = earlier.results[0]!;
   const groups = groupQuestions(result, approaches);
   const sizes = groups.map((g) => g.questions.length);
   const scoring = shownScoring(result.scorings);
@@ -24,9 +25,14 @@ export function ResultsView({ data, races, repo }: Props) {
   }, []);
   return (
     <>
-      <div className="intro finding">
-        <h1>{answer(result, `On these ${result.questions.length} questions`)}</h1>
+      <FairTest data={fair} repo={repo} />
+      <div className="intro finding earlier">
+        <h2>An earlier test: {result.questions.length} questions and one small model</h2>
         <p className="result">
+          {answer(result, `On these ${result.questions.length} questions`)}. The agent had been fixed on the same questions, so
+          this test counts for less.
+        </p>
+        <p>
           A language model read the answers twice to score them. {clearSentence(result.verdict)} {timeSentence(result)}{" "}
           <a href="#scores" className="whole">See all scores</a>
         </p>
@@ -47,7 +53,7 @@ export function ResultsView({ data, races, repo }: Props) {
       {table ? <NumbersTable result={result} groups={groups} approaches={approaches} />
         : <WaitChart groups={groups} approaches={approaches} races={races} />}
       <section className="about scoring" aria-labelledby="scores">
-        <h2 id="scores" ref={scores} tabIndex={-1}>How the answers were scored</h2>
+        <h3 id="scores" ref={scores} tabIndex={-1}>How the answers were scored</h3>
         <p>
           A language model read each different answer against the documents, twice, in separate readings. It wasn't told which
           approach wrote an answer or how the keyword check had scored it, and the notes the agent adds after an answer were

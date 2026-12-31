@@ -1,8 +1,10 @@
 """
 scripts/export_web_data.py — Build the public page's data files from saved results.
 
-    python scripts/export_web_data.py            # writes web/public/data/race.json and results.json
-    python scripts/export_web_data.py --check    # fails if either file is missing or out of date
+    python scripts/export_web_data.py            # writes fair.json, race.json and results.json in web/public/data/
+    python scripts/export_web_data.py --check    # fails if one of them is missing or out of date
+
+fair.json has the scores and times of the fair test, from evals/published/. Its questions aren't published.
 
 race.json replays the recorded runs. It reads showcase/data/recorded_runs.json,
 showcase/data/corpus.json and showcase/curation.json. Answers, passages and
@@ -38,10 +40,14 @@ from evals.metrics import percentile  # noqa: E402
 
 DATA = ROOT / "showcase" / "data"
 CURATION = ROOT / "showcase" / "curation.json"
+FAIR_TEST = ROOT / "evals" / "published" / "2026-12-29_fair-test.json"
 OUT_DIR = ROOT / "web" / "public" / "data"
 
 APPROACHES = [{"id": "standard", "name": "Single search", "color": "yellow"},
               {"id": "agentic", "name": "Agent", "color": "green"}]
+
+FAIR_COLORS = {"standard": "yellow", "agentic": "green", "team": "blue", "everything": "pink"}
+COMPARISONS = {"agent_vs_search": "agentVsSearch", "team_vs_search": "teamVsSearch", "team_vs_agent": "teamVsAgent"}
 
 # The page shows one scoring: the first reading, with partly right ("mixed") answers counted as wrong.
 SHOWN = ("reading_1", False)
@@ -323,12 +329,35 @@ def build_results() -> dict:
     return {"method": METHOD, "approaches": APPROACHES, "results": [build_result(saved, readings, rd.summary())]}
 
 
+def fair_part(part: dict) -> dict:
+    """The full or the small fair test: right answers by every scoring, the averages over the models, and the waits."""
+    return {
+        "questions": part["questions"],
+        "scorings": [{
+            "scoredBy": s["scored_by"], "partlyRightCounts": s["partly_right_counts"], "right": s["right"],
+            **{new: {key: s[old]["average"][key] for key in ("difference", "low", "high", "conclusion")}
+               for old, new in COMPARISONS.items()},
+        } for s in part["scorings"]],
+        "medianSeconds": {model: {a: cost["median_s"] for a, cost in costs.items() if "median_s" in cost}
+                          for model, costs in part["costs"].items()},
+    }
+
+
+def build_fair() -> dict:
+    """The fair test, without a question or an answer."""
+    saved = json.loads(FAIR_TEST.read_text())
+    return {"source": str(FAIR_TEST.relative_to(ROOT)),
+            "approaches": [{"id": a, "name": name, "color": FAIR_COLORS[a]} for a, name in saved["approaches"].items()],
+            "models": [{"id": model, "name": m["name"]} for model, m in saved["models"].items()],
+            "full": fair_part(saved["main"]), "small": fair_part(saved["small"])}
+
+
 def render(data: dict) -> str:
     return json.dumps(data, indent=1, ensure_ascii=False) + "\n"
 
 
 def main() -> int:
-    files = {"race.json": render(build()), "results.json": render(build_results())}
+    files = {"fair.json": render(build_fair()), "race.json": render(build()), "results.json": render(build_results())}
     if "--check" in sys.argv[1:]:
         stale = [name for name, text in files.items()
                  if not (OUT_DIR / name).exists() or (OUT_DIR / name).read_text() != text]
