@@ -17,6 +17,19 @@ from llm.base import (
 )
 
 
+def _seconds(nanoseconds: int | None) -> float | None:
+    return None if nanoseconds is None else nanoseconds / 1e9
+
+
+def _error_text(resp: httpx.Response) -> str:
+    """What the server says went wrong, or the start of a reply that isn't in Ollama's format."""
+    try:
+        text = resp.json()["error"]
+    except (ValueError, KeyError, TypeError):
+        text = resp.text
+    return str(text)[:300]
+
+
 class OllamaChatModel:
     backend = "ollama"
 
@@ -29,6 +42,8 @@ class OllamaChatModel:
         timeout_s: float = config.LLM_TIMEOUT_S,
         transport: httpx.BaseTransport | None = None,
         seed: int | None = None,
+        options: dict[str, Any] | None = None,
+        request: dict[str, Any] | None = None,
     ):
         self.model = model
         self.base_url = base_url.rstrip("/")
@@ -36,6 +51,8 @@ class OllamaChatModel:
         self.num_ctx = num_ctx
         self.timeout_s = timeout_s
         self.seed = seed  # passed to Ollama when set (reproducible sampling for evaluations)
+        self.options = dict(options or {})   # more model options, e.g. num_predict or top_p
+        self.request = dict(request or {})   # more request fields, e.g. think or truncate
         self._transport = transport
 
     def _effective_timeout(self, timeout_s: float | None) -> float:
@@ -54,7 +71,9 @@ class OllamaChatModel:
             "model": self.model,
             "messages": list(messages),
             "stream": False,
+            **self.request,
             "options": {
+                **self.options,
                 "temperature": self.temperature if temperature is None else temperature,
                 "num_ctx": self.num_ctx,
             },
@@ -81,12 +100,10 @@ class OllamaChatModel:
             ) from e
         latency = time.perf_counter() - start
 
-        if resp.status_code == 404:
-            raise LLMResponseError(
-                f"Ollama model '{self.model}' not found — run `ollama pull {self.model}`"
-            )
         if resp.status_code >= 400:
-            raise LLMResponseError(f"Ollama returned HTTP {resp.status_code}")
+            message = (f"Ollama model '{self.model}' not found — run `ollama pull {self.model}`"
+                       if resp.status_code == 404 else f"Ollama returned HTTP {resp.status_code}")
+            raise LLMResponseError(message, http_status=resp.status_code, detail=_error_text(resp))
 
         try:
             data = resp.json()
@@ -105,4 +122,10 @@ class OllamaChatModel:
                 "inference_mode": "local_direct",
                 "structured_output": "native" if json_schema is not None else None,
             },
+            load_s=_seconds(data.get("load_duration")),
+            prompt_s=_seconds(data.get("prompt_eval_duration")),
+            answer_s=_seconds(data.get("eval_duration")),
+            cached_prompt_tokens=data.get("prompt_eval_cached_count"),
+            stop_reason=data.get("done_reason"),
+            thinking=bool(data["message"].get("thinking")),
         )

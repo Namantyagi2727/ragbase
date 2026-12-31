@@ -1,6 +1,6 @@
-// The shape of public/data/race.json and results.json, written by scripts/export_web_data.py.
+// The shape of public/data/fair.json, race.json and results.json, written by scripts/export_web_data.py.
 
-export type Color = "yellow" | "green" | "pink";
+export type Color = "yellow" | "green" | "blue" | "pink";
 
 export interface Approach { id: string; name: string; color: Color }
 export interface Passage { id: string; start: number; end: number }
@@ -108,6 +108,43 @@ export interface Result {
 }
 
 export interface ResultsData { approaches: Approach[]; results: Result[] }
+
+/** One approach's share of right answers minus another's, averaged over the models: -0.108 is 10.8 points in 100 fewer. */
+export interface Comparison {
+  difference: number;
+  low: number;
+  high: number;
+  /** Decided in evals/fair_report.py: "not shown", or "clear gain", "clear loss" and "not worth it" where they hold. */
+  conclusion: string;
+}
+
+/** One way of scoring every answer of the fair test. */
+export interface FairScoring {
+  /** "settled" is the two readings, with their disagreements settled. */
+  scoredBy: Scoring["scoredBy"] | "settled";
+  partlyRightCounts: Scoring["partlyRightCounts"];
+  /** Right answers for each model and approach. */
+  right: Record<string, Record<string, number>>;
+  agentVsSearch: Comparison;
+  teamVsSearch: Comparison;
+  teamVsAgent: Comparison;
+}
+
+export interface FairPart {
+  questions: number;
+  scorings: FairScoring[];
+  /** For each model and approach. */
+  medianSeconds: Record<string, Record<string, number>>;
+}
+
+/** The newer test: `full` has all the questions, `small` some of them again on documents short enough to paste whole. */
+export interface FairData {
+  source: string;
+  approaches: Approach[];
+  models: { id: string; name: string }[];
+  full: FairPart;
+  small: FairPart;
+}
 
 export async function load<T>(file: string): Promise<T> {
   const response = await fetch(`${import.meta.env.BASE_URL}data/${file}`);

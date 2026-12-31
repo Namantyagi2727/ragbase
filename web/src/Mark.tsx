@@ -4,6 +4,7 @@ import type { Color } from "./data.ts";
 const SHAPES: Record<Color, string> = {
   yellow: "M-6.5 0a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0z",
   green: "M0-8L8 0L0 8L-8 0z",
+  blue: "M-6.5-6.5H6.5V6.5H-6.5z",
   pink: "M0-7.5L7.5 6H-7.5z",
 };
 

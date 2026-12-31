@@ -7,6 +7,7 @@ from langchain_core.documents import Document
 
 from citations import (
     ABSTAIN_TEXT,
+    CITE_RE,
     build_evidence,
     extract_citations,
     format_evidence,
@@ -72,6 +73,83 @@ def test_validate_reports_uncited_claims_and_coverage():
 def test_citation_after_period_attaches_to_its_sentence():
     rep = validate_citations("The allowance is forty five dollars. [1]", build_evidence(_docs()))
     assert rep.uncited_claims == []
+
+
+@pytest.mark.parametrize("text,claims", [
+    # after the full stop
+    ("Approval is needed here. [1] Ask your manager first [2].",
+     ["Approval is needed here [1].", "Ask your manager first [2]."]),
+    ("Approval is needed here.[1] Ask your manager first.[2]",
+     ["Approval is needed here [1].", "Ask your manager first [2]."]),
+    # several citations after it
+    ("Approval is needed here. [1][3] Ask your manager first. [2]",
+     ["Approval is needed here [1][3].", "Ask your manager first [2]."]),
+    ("Approval is needed here. [1] [3] Ask your manager first. [2]",
+     ["Approval is needed here [1] [3].", "Ask your manager first [2]."]),
+    ("Approval is needed here. [1; 3] Ask your manager first. [2, 4]",
+     ["Approval is needed here [1; 3].", "Ask your manager first [2, 4]."]),
+    # other sentence endings
+    ("Is approval needed here? [1] Yes, ask your manager! [2] Then book the trip [3].",
+     ["Is approval needed here [1]?", "Yes, ask your manager [2]!", "Then book the trip [3]."]),
+    # an uncited sentence doesn't borrow its neighbour's citation
+    ("Approval is needed here. [1] Ask your manager first.",
+     ["Approval is needed here [1].", "Ask your manager first."]),
+    # on the lines below, with nothing else on them
+    ("Approval is needed here.\n\n[1] [3]\n\nAsk your manager first. [2]",
+     ["Approval is needed here [1] [3].", "Ask your manager first [2]."]),
+    ("Approval is needed here.\n[1]\n[3]\nAsk your manager first [2].",
+     ["Approval is needed here [1] [3].", "Ask your manager first [2]."]),
+    # at the start of a line or list item
+    ("Approval is needed here.\n[2] Ask your manager first.",
+     ["Approval is needed here.", "[2] Ask your manager first."]),
+    ("Approval is needed here. [1]\n[2] Ask your manager first.",
+     ["Approval is needed here [1].", "[2] Ask your manager first."]),
+    ("- [1] Approval is needed here.\n- [2] Ask your manager first.",
+     ["[1] Approval is needed here.", "[2] Ask your manager first."]),
+    ("1. [1] Approval is needed here.\n  2. [2] Ask your manager first.",
+     ["[1] Approval is needed here.", "[2] Ask your manager first."]),
+])
+def test_each_sentence_keeps_its_own_citation(text, claims):
+    assert split_claims(text) == claims
+    # Nothing is lost, repeated or reordered.
+    assert CITE_RE.findall(" ".join(claims)) == CITE_RE.findall(text)
+
+
+@pytest.mark.parametrize("text,claims", [
+    ("Approval is needed here [1]. Ask your manager first [2, 3].",
+     ["Approval is needed here [1].", "Ask your manager first [2, 3]."]),
+    ("Leave builds up at 1.5 days [1] per month. The limit is .02 percent [2].",
+     ["Leave builds up at 1.5 days [1] per month.", "The limit is .02 percent [2]."]),
+    ("The rate is 1.5. [1]", ["The rate is 1.5 [1]."]),
+    # Abbreviations have always ended a sentence, and "e.g. Friday" still does.
+    ("Ask on a workday, e.g. Friday before noon [1].", ["Ask on a workday, e.g.", "Friday before noon [1]."]),
+    # A numbered list of bare citations is not part of the sentence above it.
+    ("Approval is needed here.\n1. [1]\n2. [2]", ["Approval is needed here."]),
+    ("It covers meals, hotels, etc. [1], and also train tickets.",
+     ["It covers meals, hotels, etc [1]., and also train tickets."]),
+])
+def test_splitting_that_stays_as_it_was(text, claims):
+    assert split_claims(text) == claims
+
+
+@pytest.mark.parametrize("text,claims", [
+    # a figure at the start is part of the sentence
+    ("60 dollars is the daily limit [1]. 15 days is the deadline [2].",
+     ["60 dollars is the daily limit [1].", "15 days is the deadline [2]."]),
+    (".02 percent is the lower limit [1].", [".02 percent is the lower limit [1]."]),
+    ("1.5 days build up each month [1].", ["1.5 days build up each month [1]."]),
+    ("2024 brought a higher allowance [1].", ["2024 brought a higher allowance [1]."]),
+    ("Approval is needed here. [1] 60 dollars is the daily limit. [2]",
+     ["Approval is needed here [1].", "60 dollars is the daily limit [2]."]),
+    # list markers are not
+    ("- 60 dollars is the daily limit [1].\n* Ask your manager first [2].\n• Book the trip after that [3].",
+     ["60 dollars is the daily limit [1].", "Ask your manager first [2].", "Book the trip after that [3]."]),
+    ("1. 60 dollars is the daily limit [1].\n2) Ask your manager first [2].\n  3) [3] Book the trip after that.",
+     ["60 dollars is the daily limit [1].", "Ask your manager first [2].", "[3] Book the trip after that."]),
+    ("- 1) 60 dollars is the daily limit [1].", ["60 dollars is the daily limit [1]."]),
+])
+def test_only_real_list_markers_are_removed(text, claims):
+    assert split_claims(text) == claims
 
 
 def test_sources_heading_is_not_a_claim():

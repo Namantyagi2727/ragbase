@@ -1,0 +1,53 @@
+{
+  "version": "1.0.0",
+  "files": {
+    "corpus/nist_authentication_2017.txt": "e061be9683c574e2baff2550f7587a2a60ae2d38faea8eaa2a0f932aafddefe4",
+    "corpus/nist_authentication_2025.txt": "d8c8f1dea4ccc494bd4bc6aebe0d9b12422618769a7e8cd983d2dd440243c92c"
+  },
+  "titles": {
+    "corpus/nist_authentication_2017.txt": "Authentication and Lifecycle Management (volume B), 2017",
+    "corpus/nist_authentication_2025.txt": "Authentication and Authenticator Management (volume B), 2025"
+  },
+  "locked": {
+    "sha256": "ae279163218eae87d31940f1506141769b5cfff4a6186e3bf457c781b77750ac",
+    "repeats": 1,
+    "modes": [
+      "standard",
+      "agentic",
+      "team",
+      "everything",
+      "no_documents"
+    ],
+    "models": 3,
+    "settings": {
+      "temperature": 0.1,
+      "base_seed": 1000,
+      "top_k": 12,
+      "candidate_pool": 50,
+      "reranking": true,
+      "embed_model": "all-MiniLM-L6-v2",
+      "chunk_size": 1200,
+      "chunk_overlap": 150,
+      "title_lines": true,
+      "search_device": "cpu",
+      "rerank_model": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+      "max_revisions": 1,
+      "fair": true,
+      "max_evidence": 12,
+      "num_ctx": 24576,
+      "answer_tokens": 1024,
+      "call_timeout_s": 600.0,
+      "agent_timeout_s": 600.0,
+      "think": false,
+      "sampling": {
+        "top_k": 40,
+        "top_p": 0.9,
+        "min_p": 0.0,
+        "repeat_penalty": 1.0,
+        "repeat_last_n": 64,
+        "presence_penalty": 0.0,
+        "frequency_penalty": 0.0
+      }
+    }
+  }
+}

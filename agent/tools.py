@@ -27,7 +27,7 @@ class ToolError(ValueError):
 
 class HybridSearchArgs(BaseModel):
     query: str = Field(min_length=1, max_length=300)
-    k: int = Field(default=4, ge=1, le=10)
+    k: int = Field(default=4, ge=1, le=12)      # set by our own code, never by the model
     sources: list[str] = Field(default_factory=list, max_length=10)
 
 

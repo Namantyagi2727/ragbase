@@ -158,3 +158,12 @@ def test_forbidden_patterns_flag_wrong_claims_but_not_correct_contrasts(cases, c
     case = next(c for c in cases if c.id == case_id)
     matched = any(re.search(f.pattern, sentence.lower()) for f in case.forbidden_facts)
     assert matched is should_match
+
+
+def test_a_verdict_is_optional_and_only_for_answerable_questions():
+    assert all(c.verdict is None for c in d.load_cases())
+    base = d.load_cases()[0].model_dump()
+    assert d.Case.model_validate({**base, "answerable": "yes", "verdict": "no"}).verdict == "no"
+    for answerable in ("no", "partial"):
+        with pytest.raises(ValueError, match="verdict is only allowed"):
+            d.Case.model_validate({**base, "answerable": answerable, "verdict": "yes"})

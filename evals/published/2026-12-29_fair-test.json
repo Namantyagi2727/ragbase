@@ -1,0 +1,2520 @@
+{
+ "what": "Results of the fair test: counts, scores, times and conclusions. The questions and answers aren't published.",
+ "finished": "2026-12-29",
+ "commit": "3f9b04d",
+ "models": {
+  "llama3.2": {
+   "name": "llama3.2 3B",
+   "ollama": "llama3.2:3b-locked",
+   "digest": "a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72"
+  },
+  "qwen3.5": {
+   "name": "qwen3.5 9B",
+   "ollama": "qwen3.5:9b-q4_K_M-locked",
+   "digest": "56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90"
+  },
+  "gemma4": {
+   "name": "gemma4 12B",
+   "ollama": "gemma4:12b-it-qat-locked",
+   "digest": "38044be4f923e5a55264ed7df4eaac2676651a905f735197c504045140c02bd3"
+  }
+ },
+ "approaches": {
+  "standard": "Single search",
+  "agentic": "Agent",
+  "team": "Team",
+  "everything": "Paste everything"
+ },
+ "settling": {
+  "answers_read": 1245,
+  "different_texts_marked_differently": 36,
+  "settled_by_two_more_language_models": 26,
+  "settled_by_the_author": 10,
+  "of_these_in_a_comparison": 19,
+  "called_a_judgement_call_by_each_of_the_two": [
+   32,
+   33
+  ],
+  "author_matches_neither_of_the_two": 2
+ },
+ "main": {
+  "questions": 80,
+  "repeats": 1,
+  "read": {
+   "different_texts": 686,
+   "marked_differently": 14
+  },
+  "conclusions": {
+   "agent_vs_search": {
+    "average": "whether there is a clear difference depends on the scoring, not worth it",
+    "models": {
+     "llama3.2": "whether there is a clear difference depends on the scoring, not worth it",
+     "qwen3.5": "whether it is worth it depends on the scoring",
+     "gemma4": "whether it is worth it depends on the scoring"
+    }
+   },
+   "team_vs_search": {
+    "average": "whether it is worth it depends on the scoring",
+    "models": {
+     "llama3.2": "whether it is worth it depends on the scoring",
+     "qwen3.5": "not shown",
+     "gemma4": "not shown"
+    }
+   },
+   "team_vs_agent": {
+    "average": "whether there is a clear difference depends on the scoring",
+    "models": {
+     "llama3.2": "not shown",
+     "qwen3.5": "whether there is a clear difference depends on the scoring",
+     "gemma4": "not shown"
+    }
+   }
+  },
+  "scorings": [
+   {
+    "scored_by": "keywords",
+    "partly_right_counts": null,
+    "right": {
+     "llama3.2": {
+      "standard": 31,
+      "agentic": 17,
+      "team": 27
+     },
+     "qwen3.5": {
+      "standard": 50,
+      "agentic": 42,
+      "team": 58
+     },
+     "gemma4": {
+      "standard": 56,
+      "agentic": 52,
+      "team": 64
+     }
+    },
+    "agent_vs_search": {
+     "average": {
+      "difference": -0.10833333333333334,
+      "low": -0.175,
+      "high": -0.041666666666666664,
+      "range": "95%",
+      "exact_test_p": 0.00365676304045337,
+      "questions_won": 11,
+      "questions_lost": 30,
+      "conclusion": "clear loss, not worth it"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.175,
+       "low": -0.2875,
+       "high": -0.075,
+       "range": "98.3%",
+       "exact_test_p": 0.000518798828125,
+       "questions_won": 1,
+       "questions_lost": 15,
+       "conclusion": "clear loss, not worth it"
+      },
+      "qwen3.5": {
+       "difference": -0.1,
+       "low": -0.25,
+       "high": 0.05,
+       "range": "98.3%",
+       "exact_test_p": 0.15158963203430176,
+       "questions_won": 8,
+       "questions_lost": 16,
+       "conclusion": "not worth it"
+      },
+      "gemma4": {
+       "difference": -0.05,
+       "low": -0.1875,
+       "high": 0.0875,
+       "range": "98.3%",
+       "exact_test_p": 0.5034446716308594,
+       "questions_won": 8,
+       "questions_lost": 12,
+       "conclusion": "not worth it"
+      }
+     }
+    },
+    "team_vs_search": {
+     "average": {
+      "difference": 0.05,
+      "low": -0.025,
+      "high": 0.12916666666666668,
+      "range": "97.5%",
+      "exact_test_p": 0.1833929747226648,
+      "questions_won": 21,
+      "questions_lost": 18,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.05,
+       "low": -0.2125,
+       "high": 0.1125,
+       "range": "99.2%",
+       "exact_test_p": 0.5412561893463135,
+       "questions_won": 10,
+       "questions_lost": 14,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.1,
+       "low": -0.025,
+       "high": 0.225,
+       "range": "99.2%",
+       "exact_test_p": 0.076812744140625,
+       "questions_won": 12,
+       "questions_lost": 4,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.1,
+       "low": -0.025,
+       "high": 0.225,
+       "range": "99.2%",
+       "exact_test_p": 0.076812744140625,
+       "questions_won": 12,
+       "questions_lost": 4,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_agent": {
+     "average": {
+      "difference": 0.15833333333333333,
+      "low": 0.08333333333333333,
+      "high": 0.23333333333333334,
+      "range": "97.5%",
+      "exact_test_p": 1.1281433671683772e-05,
+      "questions_won": 37,
+      "questions_lost": 8,
+      "conclusion": "clear gain"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": 0.125,
+       "low": 0.0,
+       "high": 0.25,
+       "range": "99.2%",
+       "exact_test_p": 0.021270751953125,
+       "questions_won": 13,
+       "questions_lost": 3,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.2,
+       "low": 0.025,
+       "high": 0.375,
+       "range": "99.2%",
+       "exact_test_p": 0.005222879350185394,
+       "questions_won": 23,
+       "questions_lost": 7,
+       "conclusion": "clear gain"
+      },
+      "gemma4": {
+       "difference": 0.15,
+       "low": 0.0125,
+       "high": 0.2875,
+       "range": "99.2%",
+       "exact_test_p": 0.01181793212890625,
+       "questions_won": 16,
+       "questions_lost": 4,
+       "conclusion": "not shown"
+      }
+     }
+    }
+   },
+   {
+    "scored_by": "reading_1",
+    "partly_right_counts": "right",
+    "right": {
+     "llama3.2": {
+      "standard": 45,
+      "agentic": 35,
+      "team": 45
+     },
+     "qwen3.5": {
+      "standard": 61,
+      "agentic": 53,
+      "team": 67
+     },
+     "gemma4": {
+      "standard": 66,
+      "agentic": 61,
+      "team": 68
+     }
+    },
+    "agent_vs_search": {
+     "average": {
+      "difference": -0.09583333333333334,
+      "low": -0.15833333333333333,
+      "high": -0.0375,
+      "range": "95%",
+      "exact_test_p": 0.0031443312764167786,
+      "questions_won": 6,
+      "questions_lost": 22,
+      "conclusion": "clear loss, not worth it"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.125,
+       "low": -0.25,
+       "high": 0.0,
+       "range": "98.3%",
+       "exact_test_p": 0.04138946533203125,
+       "questions_won": 5,
+       "questions_lost": 15,
+       "conclusion": "not worth it"
+      },
+      "qwen3.5": {
+       "difference": -0.1,
+       "low": -0.2125,
+       "high": 0.0,
+       "range": "98.3%",
+       "exact_test_p": 0.057373046875,
+       "questions_won": 3,
+       "questions_lost": 11,
+       "conclusion": "not worth it"
+      },
+      "gemma4": {
+       "difference": -0.0625,
+       "low": -0.1625,
+       "high": 0.0375,
+       "range": "98.3%",
+       "exact_test_p": 0.2265625,
+       "questions_won": 3,
+       "questions_lost": 8,
+       "conclusion": "not worth it"
+      }
+     }
+    },
+    "team_vs_search": {
+     "average": {
+      "difference": 0.03333333333333333,
+      "low": -0.041666666666666664,
+      "high": 0.10833333333333334,
+      "range": "97.5%",
+      "exact_test_p": 0.39111144172784407,
+      "questions_won": 22,
+      "questions_lost": 20,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": 0.0,
+       "low": -0.175,
+       "high": 0.175,
+       "range": "99.2%",
+       "exact_test_p": 1.0,
+       "questions_won": 15,
+       "questions_lost": 15,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.075,
+       "low": -0.025,
+       "high": 0.1875,
+       "range": "99.2%",
+       "exact_test_p": 0.109375,
+       "questions_won": 8,
+       "questions_lost": 2,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.025,
+       "low": -0.1,
+       "high": 0.15,
+       "range": "99.2%",
+       "exact_test_p": 0.79052734375,
+       "questions_won": 8,
+       "questions_lost": 6,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_agent": {
+     "average": {
+      "difference": 0.12916666666666668,
+      "low": 0.058333333333333334,
+      "high": 0.20416666666666666,
+      "range": "97.5%",
+      "exact_test_p": 0.00023500844690715894,
+      "questions_won": 29,
+      "questions_lost": 9,
+      "conclusion": "clear gain"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": 0.125,
+       "low": -0.025,
+       "high": 0.275,
+       "range": "99.2%",
+       "exact_test_p": 0.052478790283203125,
+       "questions_won": 16,
+       "questions_lost": 6,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.175,
+       "low": 0.025,
+       "high": 0.325,
+       "range": "99.2%",
+       "exact_test_p": 0.004343509674072266,
+       "questions_won": 18,
+       "questions_lost": 4,
+       "conclusion": "clear gain"
+      },
+      "gemma4": {
+       "difference": 0.0875,
+       "low": -0.0375,
+       "high": 0.2125,
+       "range": "99.2%",
+       "exact_test_p": 0.11846923828125,
+       "questions_won": 11,
+       "questions_lost": 4,
+       "conclusion": "not shown"
+      }
+     }
+    }
+   },
+   {
+    "scored_by": "reading_1",
+    "partly_right_counts": "wrong",
+    "right": {
+     "llama3.2": {
+      "standard": 34,
+      "agentic": 23,
+      "team": 24
+     },
+     "qwen3.5": {
+      "standard": 46,
+      "agentic": 45,
+      "team": 56
+     },
+     "gemma4": {
+      "standard": 52,
+      "agentic": 50,
+      "team": 60
+     }
+    },
+    "agent_vs_search": {
+     "average": {
+      "difference": -0.058333333333333334,
+      "low": -0.125,
+      "high": 0.008333333333333333,
+      "range": "95%",
+      "exact_test_p": 0.12046733032912016,
+      "questions_won": 12,
+      "questions_lost": 21,
+      "conclusion": "not worth it"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.1375,
+       "low": -0.2625,
+       "high": -0.0125,
+       "range": "98.3%",
+       "exact_test_p": 0.0192108154296875,
+       "questions_won": 4,
+       "questions_lost": 15,
+       "conclusion": "not worth it"
+      },
+      "qwen3.5": {
+       "difference": -0.0125,
+       "low": -0.15,
+       "high": 0.125,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 9,
+       "questions_lost": 10,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": -0.025,
+       "low": -0.1375,
+       "high": 0.0875,
+       "range": "98.3%",
+       "exact_test_p": 0.79052734375,
+       "questions_won": 6,
+       "questions_lost": 8,
+       "conclusion": "not worth it"
+      }
+     }
+    },
+    "team_vs_search": {
+     "average": {
+      "difference": 0.03333333333333333,
+      "low": -0.04583333333333333,
+      "high": 0.11666666666666667,
+      "range": "97.5%",
+      "exact_test_p": 0.4260441763617564,
+      "questions_won": 18,
+      "questions_lost": 21,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.125,
+       "low": -0.2875,
+       "high": 0.0375,
+       "range": "99.2%",
+       "exact_test_p": 0.06391465663909912,
+       "questions_won": 7,
+       "questions_lost": 17,
+       "conclusion": "not worth it"
+      },
+      "qwen3.5": {
+       "difference": 0.125,
+       "low": -0.0125,
+       "high": 0.2625,
+       "range": "99.2%",
+       "exact_test_p": 0.04138946533203125,
+       "questions_won": 15,
+       "questions_lost": 5,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.1,
+       "low": -0.0375,
+       "high": 0.2375,
+       "range": "99.2%",
+       "exact_test_p": 0.09625244140625,
+       "questions_won": 13,
+       "questions_lost": 5,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_agent": {
+     "average": {
+      "difference": 0.09166666666666666,
+      "low": 0.016666666666666666,
+      "high": 0.17083333333333334,
+      "range": "97.5%",
+      "exact_test_p": 0.013194608571211575,
+      "questions_won": 26,
+      "questions_lost": 13,
+      "conclusion": "clear gain"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": 0.0125,
+       "low": -0.1125,
+       "high": 0.1375,
+       "range": "99.2%",
+       "exact_test_p": 1.0,
+       "questions_won": 8,
+       "questions_lost": 7,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.1375,
+       "low": -0.025,
+       "high": 0.3,
+       "range": "99.2%",
+       "exact_test_p": 0.052238985896110535,
+       "questions_won": 19,
+       "questions_lost": 8,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.125,
+       "low": -0.0125,
+       "high": 0.2625,
+       "range": "99.2%",
+       "exact_test_p": 0.04138946533203125,
+       "questions_won": 15,
+       "questions_lost": 5,
+       "conclusion": "not shown"
+      }
+     }
+    }
+   },
+   {
+    "scored_by": "reading_2",
+    "partly_right_counts": "right",
+    "right": {
+     "llama3.2": {
+      "standard": 42,
+      "agentic": 32,
+      "team": 44
+     },
+     "qwen3.5": {
+      "standard": 61,
+      "agentic": 53,
+      "team": 67
+     },
+     "gemma4": {
+      "standard": 66,
+      "agentic": 61,
+      "team": 67
+     }
+    },
+    "agent_vs_search": {
+     "average": {
+      "difference": -0.09583333333333334,
+      "low": -0.15416666666666667,
+      "high": -0.041666666666666664,
+      "range": "95%",
+      "exact_test_p": 0.001744106411933899,
+      "questions_won": 6,
+      "questions_lost": 21,
+      "conclusion": "clear loss, not worth it"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.125,
+       "low": -0.2375,
+       "high": -0.0125,
+       "range": "98.3%",
+       "exact_test_p": 0.021270751953125,
+       "questions_won": 3,
+       "questions_lost": 13,
+       "conclusion": "not worth it"
+      },
+      "qwen3.5": {
+       "difference": -0.1,
+       "low": -0.2125,
+       "high": 0.0,
+       "range": "98.3%",
+       "exact_test_p": 0.057373046875,
+       "questions_won": 3,
+       "questions_lost": 11,
+       "conclusion": "not worth it"
+      },
+      "gemma4": {
+       "difference": -0.0625,
+       "low": -0.1625,
+       "high": 0.0375,
+       "range": "98.3%",
+       "exact_test_p": 0.2265625,
+       "questions_won": 3,
+       "questions_lost": 8,
+       "conclusion": "not worth it"
+      }
+     }
+    },
+    "team_vs_search": {
+     "average": {
+      "difference": 0.0375,
+      "low": -0.03333333333333333,
+      "high": 0.10833333333333334,
+      "range": "97.5%",
+      "exact_test_p": 0.2995592769002542,
+      "questions_won": 20,
+      "questions_lost": 18,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": 0.025,
+       "low": -0.15,
+       "high": 0.1875,
+       "range": "99.2%",
+       "exact_test_p": 0.8450189828872681,
+       "questions_won": 14,
+       "questions_lost": 12,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.075,
+       "low": -0.025,
+       "high": 0.1875,
+       "range": "99.2%",
+       "exact_test_p": 0.109375,
+       "questions_won": 8,
+       "questions_lost": 2,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.0125,
+       "low": -0.1125,
+       "high": 0.1375,
+       "range": "99.2%",
+       "exact_test_p": 1.0,
+       "questions_won": 8,
+       "questions_lost": 7,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_agent": {
+     "average": {
+      "difference": 0.13333333333333333,
+      "low": 0.0625,
+      "high": 0.20833333333333334,
+      "range": "97.5%",
+      "exact_test_p": 0.00012539024464786053,
+      "questions_won": 27,
+      "questions_lost": 7,
+      "conclusion": "clear gain"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": 0.15,
+       "low": 0.0125,
+       "high": 0.2875,
+       "range": "99.2%",
+       "exact_test_p": 0.01181793212890625,
+       "questions_won": 16,
+       "questions_lost": 4,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.175,
+       "low": 0.025,
+       "high": 0.325,
+       "range": "99.2%",
+       "exact_test_p": 0.004343509674072266,
+       "questions_won": 18,
+       "questions_lost": 4,
+       "conclusion": "clear gain"
+      },
+      "gemma4": {
+       "difference": 0.075,
+       "low": -0.05,
+       "high": 0.2125,
+       "range": "99.2%",
+       "exact_test_p": 0.210113525390625,
+       "questions_won": 11,
+       "questions_lost": 5,
+       "conclusion": "not shown"
+      }
+     }
+    }
+   },
+   {
+    "scored_by": "reading_2",
+    "partly_right_counts": "wrong",
+    "right": {
+     "llama3.2": {
+      "standard": 34,
+      "agentic": 23,
+      "team": 22
+     },
+     "qwen3.5": {
+      "standard": 47,
+      "agentic": 44,
+      "team": 56
+     },
+     "gemma4": {
+      "standard": 53,
+      "agentic": 51,
+      "team": 60
+     }
+    },
+    "agent_vs_search": {
+     "average": {
+      "difference": -0.06666666666666667,
+      "low": -0.13333333333333333,
+      "high": 0.0,
+      "range": "95%",
+      "exact_test_p": 0.07614533696323633,
+      "questions_won": 12,
+      "questions_lost": 23,
+      "conclusion": "not worth it"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.1375,
+       "low": -0.2625,
+       "high": -0.0125,
+       "range": "98.3%",
+       "exact_test_p": 0.0192108154296875,
+       "questions_won": 4,
+       "questions_lost": 15,
+       "conclusion": "not worth it"
+      },
+      "qwen3.5": {
+       "difference": -0.0375,
+       "low": -0.175,
+       "high": 0.1,
+       "range": "98.3%",
+       "exact_test_p": 0.6636238098144531,
+       "questions_won": 9,
+       "questions_lost": 12,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": -0.025,
+       "low": -0.1375,
+       "high": 0.0875,
+       "range": "98.3%",
+       "exact_test_p": 0.79052734375,
+       "questions_won": 6,
+       "questions_lost": 8,
+       "conclusion": "not worth it"
+      }
+     }
+    },
+    "team_vs_search": {
+     "average": {
+      "difference": 0.016666666666666666,
+      "low": -0.058333333333333334,
+      "high": 0.09583333333333334,
+      "range": "97.5%",
+      "exact_test_p": 0.7178719992116385,
+      "questions_won": 18,
+      "questions_lost": 23,
+      "conclusion": "not worth it"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.15,
+       "low": -0.3125,
+       "high": 0.0,
+       "range": "99.2%",
+       "exact_test_p": 0.022655844688415527,
+       "questions_won": 6,
+       "questions_lost": 18,
+       "conclusion": "not worth it"
+      },
+      "qwen3.5": {
+       "difference": 0.1125,
+       "low": -0.025,
+       "high": 0.25,
+       "range": "99.2%",
+       "exact_test_p": 0.063568115234375,
+       "questions_won": 14,
+       "questions_lost": 5,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.0875,
+       "low": -0.05,
+       "high": 0.225,
+       "range": "99.2%",
+       "exact_test_p": 0.143463134765625,
+       "questions_won": 12,
+       "questions_lost": 5,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_agent": {
+     "average": {
+      "difference": 0.08333333333333333,
+      "low": 0.0125,
+      "high": 0.15833333333333333,
+      "range": "97.5%",
+      "exact_test_p": 0.01982238783239154,
+      "questions_won": 25,
+      "questions_lost": 13,
+      "conclusion": "clear gain"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.0125,
+       "low": -0.1375,
+       "high": 0.1125,
+       "range": "99.2%",
+       "exact_test_p": 1.0,
+       "questions_won": 7,
+       "questions_lost": 8,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.15,
+       "low": -0.025,
+       "high": 0.325,
+       "range": "99.2%",
+       "exact_test_p": 0.03569813817739487,
+       "questions_won": 20,
+       "questions_lost": 8,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.1125,
+       "low": -0.025,
+       "high": 0.25,
+       "range": "99.2%",
+       "exact_test_p": 0.063568115234375,
+       "questions_won": 14,
+       "questions_lost": 5,
+       "conclusion": "not shown"
+      }
+     }
+    }
+   },
+   {
+    "scored_by": "settled",
+    "partly_right_counts": "right",
+    "right": {
+     "llama3.2": {
+      "standard": 44,
+      "agentic": 34,
+      "team": 45
+     },
+     "qwen3.5": {
+      "standard": 61,
+      "agentic": 53,
+      "team": 67
+     },
+     "gemma4": {
+      "standard": 65,
+      "agentic": 61,
+      "team": 68
+     }
+    },
+    "agent_vs_search": {
+     "average": {
+      "difference": -0.09166666666666666,
+      "low": -0.15416666666666667,
+      "high": -0.03333333333333333,
+      "range": "95%",
+      "exact_test_p": 0.004643797874450684,
+      "questions_won": 6,
+      "questions_lost": 21,
+      "conclusion": "clear loss, not worth it"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.125,
+       "low": -0.25,
+       "high": 0.0,
+       "range": "98.3%",
+       "exact_test_p": 0.04138946533203125,
+       "questions_won": 5,
+       "questions_lost": 15,
+       "conclusion": "not worth it"
+      },
+      "qwen3.5": {
+       "difference": -0.1,
+       "low": -0.2125,
+       "high": 0.0,
+       "range": "98.3%",
+       "exact_test_p": 0.057373046875,
+       "questions_won": 3,
+       "questions_lost": 11,
+       "conclusion": "not worth it"
+      },
+      "gemma4": {
+       "difference": -0.05,
+       "low": -0.15,
+       "high": 0.05,
+       "range": "98.3%",
+       "exact_test_p": 0.3876953125,
+       "questions_won": 4,
+       "questions_lost": 8,
+       "conclusion": "not worth it"
+      }
+     }
+    },
+    "team_vs_search": {
+     "average": {
+      "difference": 0.041666666666666664,
+      "low": -0.029166666666666667,
+      "high": 0.11666666666666667,
+      "range": "97.5%",
+      "exact_test_p": 0.2621330639703956,
+      "questions_won": 22,
+      "questions_lost": 18,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": 0.0125,
+       "low": -0.1625,
+       "high": 0.1875,
+       "range": "99.2%",
+       "exact_test_p": 1.0,
+       "questions_won": 15,
+       "questions_lost": 14,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.075,
+       "low": -0.025,
+       "high": 0.1875,
+       "range": "99.2%",
+       "exact_test_p": 0.109375,
+       "questions_won": 8,
+       "questions_lost": 2,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.0375,
+       "low": -0.0875,
+       "high": 0.1625,
+       "range": "99.2%",
+       "exact_test_p": 0.60723876953125,
+       "questions_won": 9,
+       "questions_lost": 6,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_agent": {
+     "average": {
+      "difference": 0.13333333333333333,
+      "low": 0.0625,
+      "high": 0.20833333333333334,
+      "range": "97.5%",
+      "exact_test_p": 0.00011640191951300949,
+      "questions_won": 29,
+      "questions_lost": 8,
+      "conclusion": "clear gain"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": 0.1375,
+       "low": -0.0125,
+       "high": 0.2875,
+       "range": "99.2%",
+       "exact_test_p": 0.02660369873046875,
+       "questions_won": 16,
+       "questions_lost": 5,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.175,
+       "low": 0.025,
+       "high": 0.325,
+       "range": "99.2%",
+       "exact_test_p": 0.004343509674072266,
+       "questions_won": 18,
+       "questions_lost": 4,
+       "conclusion": "clear gain"
+      },
+      "gemma4": {
+       "difference": 0.0875,
+       "low": -0.0375,
+       "high": 0.2125,
+       "range": "99.2%",
+       "exact_test_p": 0.11846923828125,
+       "questions_won": 11,
+       "questions_lost": 4,
+       "conclusion": "not shown"
+      }
+     }
+    }
+   },
+   {
+    "scored_by": "settled",
+    "partly_right_counts": "wrong",
+    "right": {
+     "llama3.2": {
+      "standard": 35,
+      "agentic": 23,
+      "team": 22
+     },
+     "qwen3.5": {
+      "standard": 46,
+      "agentic": 45,
+      "team": 56
+     },
+     "gemma4": {
+      "standard": 52,
+      "agentic": 51,
+      "team": 60
+     }
+    },
+    "agent_vs_search": {
+     "average": {
+      "difference": -0.058333333333333334,
+      "low": -0.12916666666666668,
+      "high": 0.008333333333333333,
+      "range": "95%",
+      "exact_test_p": 0.12584497791249305,
+      "questions_won": 13,
+      "questions_lost": 22,
+      "conclusion": "not worth it"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.15,
+       "low": -0.275,
+       "high": -0.025,
+       "range": "98.3%",
+       "exact_test_p": 0.01181793212890625,
+       "questions_won": 4,
+       "questions_lost": 16,
+       "conclusion": "clear loss, not worth it"
+      },
+      "qwen3.5": {
+       "difference": -0.0125,
+       "low": -0.15,
+       "high": 0.125,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 9,
+       "questions_lost": 10,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": -0.0125,
+       "low": -0.125,
+       "high": 0.1,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 7,
+       "questions_lost": 8,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_search": {
+     "average": {
+      "difference": 0.020833333333333332,
+      "low": -0.058333333333333334,
+      "high": 0.10416666666666667,
+      "range": "97.5%",
+      "exact_test_p": 0.6425815364527807,
+      "questions_won": 18,
+      "questions_lost": 23,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.1625,
+       "low": -0.325,
+       "high": 0.0,
+       "range": "99.2%",
+       "exact_test_p": 0.01463329792022705,
+       "questions_won": 6,
+       "questions_lost": 19,
+       "conclusion": "not worth it"
+      },
+      "qwen3.5": {
+       "difference": 0.125,
+       "low": -0.0125,
+       "high": 0.2625,
+       "range": "99.2%",
+       "exact_test_p": 0.04138946533203125,
+       "questions_won": 15,
+       "questions_lost": 5,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.1,
+       "low": -0.0375,
+       "high": 0.2375,
+       "range": "99.2%",
+       "exact_test_p": 0.09625244140625,
+       "questions_won": 13,
+       "questions_lost": 5,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_agent": {
+     "average": {
+      "difference": 0.07916666666666666,
+      "low": 0.004166666666666667,
+      "high": 0.15416666666666667,
+      "range": "97.5%",
+      "exact_test_p": 0.02884870852722088,
+      "questions_won": 25,
+      "questions_lost": 14,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.0125,
+       "low": -0.1375,
+       "high": 0.1125,
+       "range": "99.2%",
+       "exact_test_p": 1.0,
+       "questions_won": 7,
+       "questions_lost": 8,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.1375,
+       "low": -0.025,
+       "high": 0.3,
+       "range": "99.2%",
+       "exact_test_p": 0.052238985896110535,
+       "questions_won": 19,
+       "questions_lost": 8,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.1125,
+       "low": -0.025,
+       "high": 0.25,
+       "range": "99.2%",
+       "exact_test_p": 0.063568115234375,
+       "questions_won": 14,
+       "questions_lost": 5,
+       "conclusion": "not shown"
+      }
+     }
+    }
+   }
+  ],
+  "costs": {
+   "llama3.2": {
+    "standard": {
+     "answers": 80,
+     "median_s": 4.934,
+     "p95_s": 6.281,
+     "model_calls": 1.0,
+     "prompt_tokens": 2897.9375,
+     "answer_tokens": 84.4125,
+     "errors": 0
+    },
+    "agentic": {
+     "answers": 80,
+     "median_s": 10.308,
+     "p95_s": 17.956,
+     "model_calls": 4.225,
+     "prompt_tokens": 5416.225,
+     "answer_tokens": 359.775,
+     "errors": 0,
+     "simple_route": 7
+    },
+    "team": {
+     "answers": 80,
+     "median_s": 26.873,
+     "p95_s": 40.861,
+     "model_calls": 7.425,
+     "prompt_tokens": 17588.7625,
+     "answer_tokens": 674.95,
+     "errors": 0,
+     "answers_with_a_failed_check": 4
+    },
+    "everything": {
+     "answers": 0,
+     "does_not_fit": 80,
+     "estimated_tokens": 281952,
+     "window": 12288
+    }
+   },
+   "qwen3.5": {
+    "standard": {
+     "answers": 80,
+     "median_s": 12.89,
+     "p95_s": 16.232,
+     "model_calls": 1.0,
+     "prompt_tokens": 3051.6,
+     "answer_tokens": 143.875,
+     "errors": 0
+    },
+    "agentic": {
+     "answers": 80,
+     "median_s": 23.002,
+     "p95_s": 46.392,
+     "model_calls": 3.425,
+     "prompt_tokens": 6179.1,
+     "answer_tokens": 353.5875,
+     "errors": 0,
+     "simple_route": 35
+    },
+    "team": {
+     "answers": 80,
+     "median_s": 48.787,
+     "p95_s": 102.26,
+     "model_calls": 5.9125,
+     "prompt_tokens": 13876.9875,
+     "answer_tokens": 623.0375,
+     "errors": 0,
+     "answers_with_a_failed_check": 0
+    },
+    "everything": {
+     "answers": 0,
+     "does_not_fit": 80,
+     "estimated_tokens": 281952,
+     "window": 12288
+    }
+   },
+   "gemma4": {
+    "standard": {
+     "answers": 80,
+     "median_s": 18.031,
+     "p95_s": 21.493,
+     "model_calls": 1.0,
+     "prompt_tokens": 3092.15,
+     "answer_tokens": 120.1,
+     "errors": 0
+    },
+    "agentic": {
+     "answers": 80,
+     "median_s": 22.556,
+     "p95_s": 59.033,
+     "model_calls": 2.9625,
+     "prompt_tokens": 4891.9,
+     "answer_tokens": 283.325,
+     "errors": 0,
+     "simple_route": 40
+    },
+    "team": {
+     "answers": 80,
+     "median_s": 72.951,
+     "p95_s": 128.455,
+     "model_calls": 5.8,
+     "prompt_tokens": 13367.0375,
+     "answer_tokens": 564.3375,
+     "errors": 0,
+     "answers_with_a_failed_check": 0
+    },
+    "everything": {
+     "answers": 0,
+     "does_not_fit": 80,
+     "estimated_tokens": 281952,
+     "window": 12288
+    }
+   }
+  },
+  "right_without_documents_by_keywords": {
+   "llama3.2": 3,
+   "qwen3.5": 11,
+   "gemma4": 18
+  }
+ },
+ "small": {
+  "questions": 19,
+  "repeats": 1,
+  "read": {
+   "different_texts": 212,
+   "marked_differently": 5
+  },
+  "conclusions": {
+   "agent_vs_search": {
+    "average": "not shown",
+    "models": {
+     "llama3.2": "not shown",
+     "qwen3.5": "not shown",
+     "gemma4": "not shown"
+    }
+   },
+   "team_vs_search": {
+    "average": "not shown",
+    "models": {
+     "llama3.2": "not shown",
+     "qwen3.5": "not shown",
+     "gemma4": "not shown"
+    }
+   },
+   "team_vs_agent": {
+    "average": "not shown",
+    "models": {
+     "llama3.2": "not shown",
+     "qwen3.5": "not shown",
+     "gemma4": "not shown"
+    }
+   }
+  },
+  "scorings": [
+   {
+    "scored_by": "keywords",
+    "partly_right_counts": null,
+    "right": {
+     "llama3.2": {
+      "standard": 5,
+      "agentic": 5,
+      "team": 5,
+      "everything": 5
+     },
+     "qwen3.5": {
+      "standard": 14,
+      "agentic": 13,
+      "team": 16,
+      "everything": 18
+     },
+     "gemma4": {
+      "standard": 13,
+      "agentic": 14,
+      "team": 18,
+      "everything": 17
+     }
+    },
+    "agent_vs_search": {
+     "average": {
+      "difference": 0.0,
+      "low": -0.12280701754385964,
+      "high": 0.12280701754385964,
+      "range": "95%",
+      "exact_test_p": 1.0,
+      "questions_won": 4,
+      "questions_lost": 5,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": 0.0,
+       "low": -0.2631578947368421,
+       "high": 0.2631578947368421,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 2,
+       "questions_lost": 2,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": -0.05263157894736842,
+       "low": -0.2631578947368421,
+       "high": 0.15789473684210525,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 1,
+       "questions_lost": 2,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.05263157894736842,
+       "low": -0.15789473684210525,
+       "high": 0.2631578947368421,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 2,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_search": {
+     "average": {
+      "difference": 0.12280701754385964,
+      "low": -0.03508771929824561,
+      "high": 0.2807017543859649,
+      "range": "97.5%",
+      "exact_test_p": 0.170166015625,
+      "questions_won": 9,
+      "questions_lost": 4,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": 0.0,
+       "low": -0.2631578947368421,
+       "high": 0.2631578947368421,
+       "range": "99.2%",
+       "exact_test_p": 1.0,
+       "questions_won": 2,
+       "questions_lost": 2,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.10526315789473684,
+       "low": -0.21052631578947367,
+       "high": 0.42105263157894735,
+       "range": "99.2%",
+       "exact_test_p": 0.6875,
+       "questions_won": 4,
+       "questions_lost": 2,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.2631578947368421,
+       "low": -0.05263157894736842,
+       "high": 0.5789473684210527,
+       "range": "99.2%",
+       "exact_test_p": 0.125,
+       "questions_won": 6,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_agent": {
+     "average": {
+      "difference": 0.12280701754385964,
+      "low": -0.05263157894736842,
+      "high": 0.2982456140350877,
+      "range": "97.5%",
+      "exact_test_p": 0.21435546875,
+      "questions_won": 9,
+      "questions_lost": 5,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": 0.0,
+       "low": -0.3157894736842105,
+       "high": 0.3157894736842105,
+       "range": "99.2%",
+       "exact_test_p": 1.0,
+       "questions_won": 3,
+       "questions_lost": 3,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.15789473684210525,
+       "low": -0.21052631578947367,
+       "high": 0.5263157894736842,
+       "range": "99.2%",
+       "exact_test_p": 0.453125,
+       "questions_won": 5,
+       "questions_lost": 2,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.21052631578947367,
+       "low": 0.0,
+       "high": 0.47368421052631576,
+       "range": "99.2%",
+       "exact_test_p": 0.125,
+       "questions_won": 4,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      }
+     }
+    }
+   },
+   {
+    "scored_by": "reading_1",
+    "partly_right_counts": "right",
+    "right": {
+     "llama3.2": {
+      "standard": 12,
+      "agentic": 12,
+      "team": 10,
+      "everything": 12
+     },
+     "qwen3.5": {
+      "standard": 13,
+      "agentic": 12,
+      "team": 16,
+      "everything": 19
+     },
+     "gemma4": {
+      "standard": 14,
+      "agentic": 14,
+      "team": 19,
+      "everything": 19
+     }
+    },
+    "agent_vs_search": {
+     "average": {
+      "difference": -0.017543859649122806,
+      "low": -0.08771929824561403,
+      "high": 0.05263157894736842,
+      "range": "95%",
+      "exact_test_p": 1.0,
+      "questions_won": 2,
+      "questions_lost": 3,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": 0.0,
+       "low": -0.2631578947368421,
+       "high": 0.2631578947368421,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 2,
+       "questions_lost": 2,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": -0.05263157894736842,
+       "low": -0.21052631578947367,
+       "high": 0.0,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 0,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.0,
+       "low": -0.15789473684210525,
+       "high": 0.15789473684210525,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 1,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_search": {
+     "average": {
+      "difference": 0.10526315789473684,
+      "low": -0.017543859649122806,
+      "high": 0.24561403508771928,
+      "range": "97.5%",
+      "exact_test_p": 0.15625,
+      "questions_won": 5,
+      "questions_lost": 1,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.10526315789473684,
+       "low": -0.3157894736842105,
+       "high": 0.0,
+       "range": "99.2%",
+       "exact_test_p": 0.5,
+       "questions_won": 0,
+       "questions_lost": 2,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.15789473684210525,
+       "low": 0.0,
+       "high": 0.42105263157894735,
+       "range": "99.2%",
+       "exact_test_p": 0.25,
+       "questions_won": 3,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.2631578947368421,
+       "low": 0.05263157894736842,
+       "high": 0.5263157894736842,
+       "range": "99.2%",
+       "exact_test_p": 0.0625,
+       "questions_won": 5,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_agent": {
+     "average": {
+      "difference": 0.12280701754385964,
+      "low": 0.0,
+      "high": 0.2631578947368421,
+      "range": "97.5%",
+      "exact_test_p": 0.09375,
+      "questions_won": 6,
+      "questions_lost": 1,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.10526315789473684,
+       "low": -0.42105263157894735,
+       "high": 0.21052631578947367,
+       "range": "99.2%",
+       "exact_test_p": 0.6875,
+       "questions_won": 2,
+       "questions_lost": 4,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.21052631578947367,
+       "low": 0.0,
+       "high": 0.47368421052631576,
+       "range": "99.2%",
+       "exact_test_p": 0.125,
+       "questions_won": 4,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.2631578947368421,
+       "low": 0.05263157894736842,
+       "high": 0.5263157894736842,
+       "range": "99.2%",
+       "exact_test_p": 0.0625,
+       "questions_won": 5,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      }
+     }
+    }
+   },
+   {
+    "scored_by": "reading_1",
+    "partly_right_counts": "wrong",
+    "right": {
+     "llama3.2": {
+      "standard": 6,
+      "agentic": 7,
+      "team": 5,
+      "everything": 8
+     },
+     "qwen3.5": {
+      "standard": 10,
+      "agentic": 10,
+      "team": 14,
+      "everything": 18
+     },
+     "gemma4": {
+      "standard": 10,
+      "agentic": 9,
+      "team": 16,
+      "everything": 17
+     }
+    },
+    "agent_vs_search": {
+     "average": {
+      "difference": 0.0,
+      "low": -0.10526315789473684,
+      "high": 0.08771929824561403,
+      "range": "95%",
+      "exact_test_p": 1.0,
+      "questions_won": 3,
+      "questions_lost": 2,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": 0.05263157894736842,
+       "low": -0.15789473684210525,
+       "high": 0.2631578947368421,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 2,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.0,
+       "low": -0.15789473684210525,
+       "high": 0.15789473684210525,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 1,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": -0.05263157894736842,
+       "low": -0.21052631578947367,
+       "high": 0.0,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 0,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_search": {
+     "average": {
+      "difference": 0.15789473684210525,
+      "low": -0.017543859649122806,
+      "high": 0.3333333333333333,
+      "range": "97.5%",
+      "exact_test_p": 0.093505859375,
+      "questions_won": 10,
+      "questions_lost": 4,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.05263157894736842,
+       "low": -0.3684210526315789,
+       "high": 0.2631578947368421,
+       "range": "99.2%",
+       "exact_test_p": 1.0,
+       "questions_won": 2,
+       "questions_lost": 3,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.21052631578947367,
+       "low": -0.10526315789473684,
+       "high": 0.5263157894736842,
+       "range": "99.2%",
+       "exact_test_p": 0.21875,
+       "questions_won": 5,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.3157894736842105,
+       "low": 0.05263157894736842,
+       "high": 0.631578947368421,
+       "range": "99.2%",
+       "exact_test_p": 0.03125,
+       "questions_won": 6,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_agent": {
+     "average": {
+      "difference": 0.15789473684210525,
+      "low": 0.0,
+      "high": 0.3157894736842105,
+      "range": "97.5%",
+      "exact_test_p": 0.0780029296875,
+      "questions_won": 11,
+      "questions_lost": 4,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.10526315789473684,
+       "low": -0.47368421052631576,
+       "high": 0.2631578947368421,
+       "range": "99.2%",
+       "exact_test_p": 0.7265625,
+       "questions_won": 3,
+       "questions_lost": 5,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.21052631578947367,
+       "low": -0.10526315789473684,
+       "high": 0.5263157894736842,
+       "range": "99.2%",
+       "exact_test_p": 0.21875,
+       "questions_won": 5,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.3684210526315789,
+       "low": 0.10526315789473684,
+       "high": 0.6842105263157895,
+       "range": "99.2%",
+       "exact_test_p": 0.015625,
+       "questions_won": 7,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      }
+     }
+    }
+   },
+   {
+    "scored_by": "reading_2",
+    "partly_right_counts": "right",
+    "right": {
+     "llama3.2": {
+      "standard": 12,
+      "agentic": 11,
+      "team": 9,
+      "everything": 12
+     },
+     "qwen3.5": {
+      "standard": 13,
+      "agentic": 12,
+      "team": 16,
+      "everything": 19
+     },
+     "gemma4": {
+      "standard": 13,
+      "agentic": 14,
+      "team": 19,
+      "everything": 19
+     }
+    },
+    "agent_vs_search": {
+     "average": {
+      "difference": -0.017543859649122806,
+      "low": -0.10526315789473684,
+      "high": 0.07017543859649122,
+      "range": "95%",
+      "exact_test_p": 1.0,
+      "questions_won": 3,
+      "questions_lost": 4,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.05263157894736842,
+       "low": -0.3157894736842105,
+       "high": 0.21052631578947367,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 2,
+       "questions_lost": 3,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": -0.05263157894736842,
+       "low": -0.21052631578947367,
+       "high": 0.0,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 0,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.05263157894736842,
+       "low": 0.0,
+       "high": 0.21052631578947367,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 1,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_search": {
+     "average": {
+      "difference": 0.10526315789473684,
+      "low": -0.017543859649122806,
+      "high": 0.24561403508771928,
+      "range": "97.5%",
+      "exact_test_p": 0.1875,
+      "questions_won": 6,
+      "questions_lost": 2,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.15789473684210525,
+       "low": -0.42105263157894735,
+       "high": 0.0,
+       "range": "99.2%",
+       "exact_test_p": 0.25,
+       "questions_won": 0,
+       "questions_lost": 3,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.15789473684210525,
+       "low": 0.0,
+       "high": 0.42105263157894735,
+       "range": "99.2%",
+       "exact_test_p": 0.25,
+       "questions_won": 3,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.3157894736842105,
+       "low": 0.05263157894736842,
+       "high": 0.631578947368421,
+       "range": "99.2%",
+       "exact_test_p": 0.03125,
+       "questions_won": 6,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_agent": {
+     "average": {
+      "difference": 0.12280701754385964,
+      "low": 0.0,
+      "high": 0.2631578947368421,
+      "range": "97.5%",
+      "exact_test_p": 0.09375,
+      "questions_won": 6,
+      "questions_lost": 1,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.10526315789473684,
+       "low": -0.42105263157894735,
+       "high": 0.21052631578947367,
+       "range": "99.2%",
+       "exact_test_p": 0.6875,
+       "questions_won": 2,
+       "questions_lost": 4,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.21052631578947367,
+       "low": 0.0,
+       "high": 0.47368421052631576,
+       "range": "99.2%",
+       "exact_test_p": 0.125,
+       "questions_won": 4,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.2631578947368421,
+       "low": 0.05263157894736842,
+       "high": 0.5263157894736842,
+       "range": "99.2%",
+       "exact_test_p": 0.0625,
+       "questions_won": 5,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      }
+     }
+    }
+   },
+   {
+    "scored_by": "reading_2",
+    "partly_right_counts": "wrong",
+    "right": {
+     "llama3.2": {
+      "standard": 6,
+      "agentic": 7,
+      "team": 5,
+      "everything": 8
+     },
+     "qwen3.5": {
+      "standard": 11,
+      "agentic": 10,
+      "team": 14,
+      "everything": 19
+     },
+     "gemma4": {
+      "standard": 10,
+      "agentic": 9,
+      "team": 16,
+      "everything": 17
+     }
+    },
+    "agent_vs_search": {
+     "average": {
+      "difference": -0.017543859649122806,
+      "low": -0.12280701754385964,
+      "high": 0.08771929824561403,
+      "range": "95%",
+      "exact_test_p": 1.0,
+      "questions_won": 3,
+      "questions_lost": 3,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": 0.05263157894736842,
+       "low": -0.15789473684210525,
+       "high": 0.2631578947368421,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 2,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": -0.05263157894736842,
+       "low": -0.2631578947368421,
+       "high": 0.15789473684210525,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 1,
+       "questions_lost": 2,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": -0.05263157894736842,
+       "low": -0.21052631578947367,
+       "high": 0.0,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 0,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_search": {
+     "average": {
+      "difference": 0.14035087719298245,
+      "low": -0.03508771929824561,
+      "high": 0.3157894736842105,
+      "range": "97.5%",
+      "exact_test_p": 0.1539306640625,
+      "questions_won": 10,
+      "questions_lost": 5,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.05263157894736842,
+       "low": -0.3684210526315789,
+       "high": 0.2631578947368421,
+       "range": "99.2%",
+       "exact_test_p": 1.0,
+       "questions_won": 2,
+       "questions_lost": 3,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.15789473684210525,
+       "low": -0.21052631578947367,
+       "high": 0.5263157894736842,
+       "range": "99.2%",
+       "exact_test_p": 0.453125,
+       "questions_won": 5,
+       "questions_lost": 2,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.3157894736842105,
+       "low": 0.05263157894736842,
+       "high": 0.631578947368421,
+       "range": "99.2%",
+       "exact_test_p": 0.03125,
+       "questions_won": 6,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_agent": {
+     "average": {
+      "difference": 0.15789473684210525,
+      "low": 0.0,
+      "high": 0.3157894736842105,
+      "range": "97.5%",
+      "exact_test_p": 0.0780029296875,
+      "questions_won": 11,
+      "questions_lost": 4,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.10526315789473684,
+       "low": -0.47368421052631576,
+       "high": 0.2631578947368421,
+       "range": "99.2%",
+       "exact_test_p": 0.7265625,
+       "questions_won": 3,
+       "questions_lost": 5,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.21052631578947367,
+       "low": -0.10526315789473684,
+       "high": 0.5263157894736842,
+       "range": "99.2%",
+       "exact_test_p": 0.21875,
+       "questions_won": 5,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.3684210526315789,
+       "low": 0.10526315789473684,
+       "high": 0.6842105263157895,
+       "range": "99.2%",
+       "exact_test_p": 0.015625,
+       "questions_won": 7,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      }
+     }
+    }
+   },
+   {
+    "scored_by": "settled",
+    "partly_right_counts": "right",
+    "right": {
+     "llama3.2": {
+      "standard": 12,
+      "agentic": 11,
+      "team": 10,
+      "everything": 12
+     },
+     "qwen3.5": {
+      "standard": 13,
+      "agentic": 12,
+      "team": 16,
+      "everything": 19
+     },
+     "gemma4": {
+      "standard": 13,
+      "agentic": 14,
+      "team": 19,
+      "everything": 19
+     }
+    },
+    "agent_vs_search": {
+     "average": {
+      "difference": -0.017543859649122806,
+      "low": -0.10526315789473684,
+      "high": 0.07017543859649122,
+      "range": "95%",
+      "exact_test_p": 1.0,
+      "questions_won": 3,
+      "questions_lost": 4,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.05263157894736842,
+       "low": -0.3157894736842105,
+       "high": 0.21052631578947367,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 2,
+       "questions_lost": 3,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": -0.05263157894736842,
+       "low": -0.21052631578947367,
+       "high": 0.0,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 0,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.05263157894736842,
+       "low": 0.0,
+       "high": 0.21052631578947367,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 1,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_search": {
+     "average": {
+      "difference": 0.12280701754385964,
+      "low": 0.0,
+      "high": 0.2631578947368421,
+      "range": "97.5%",
+      "exact_test_p": 0.09375,
+      "questions_won": 6,
+      "questions_lost": 1,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.10526315789473684,
+       "low": -0.3157894736842105,
+       "high": 0.0,
+       "range": "99.2%",
+       "exact_test_p": 0.5,
+       "questions_won": 0,
+       "questions_lost": 2,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.15789473684210525,
+       "low": 0.0,
+       "high": 0.42105263157894735,
+       "range": "99.2%",
+       "exact_test_p": 0.25,
+       "questions_won": 3,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.3157894736842105,
+       "low": 0.05263157894736842,
+       "high": 0.631578947368421,
+       "range": "99.2%",
+       "exact_test_p": 0.03125,
+       "questions_won": 6,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_agent": {
+     "average": {
+      "difference": 0.14035087719298245,
+      "low": 0.017543859649122806,
+      "high": 0.2807017543859649,
+      "range": "97.5%",
+      "exact_test_p": 0.0546875,
+      "questions_won": 7,
+      "questions_lost": 1,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.05263157894736842,
+       "low": -0.42105263157894735,
+       "high": 0.3157894736842105,
+       "range": "99.2%",
+       "exact_test_p": 1.0,
+       "questions_won": 3,
+       "questions_lost": 4,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.21052631578947367,
+       "low": 0.0,
+       "high": 0.47368421052631576,
+       "range": "99.2%",
+       "exact_test_p": 0.125,
+       "questions_won": 4,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.2631578947368421,
+       "low": 0.05263157894736842,
+       "high": 0.5263157894736842,
+       "range": "99.2%",
+       "exact_test_p": 0.0625,
+       "questions_won": 5,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      }
+     }
+    }
+   },
+   {
+    "scored_by": "settled",
+    "partly_right_counts": "wrong",
+    "right": {
+     "llama3.2": {
+      "standard": 6,
+      "agentic": 7,
+      "team": 5,
+      "everything": 8
+     },
+     "qwen3.5": {
+      "standard": 10,
+      "agentic": 10,
+      "team": 14,
+      "everything": 19
+     },
+     "gemma4": {
+      "standard": 10,
+      "agentic": 9,
+      "team": 16,
+      "everything": 17
+     }
+    },
+    "agent_vs_search": {
+     "average": {
+      "difference": 0.0,
+      "low": -0.10526315789473684,
+      "high": 0.08771929824561403,
+      "range": "95%",
+      "exact_test_p": 1.0,
+      "questions_won": 3,
+      "questions_lost": 2,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": 0.05263157894736842,
+       "low": -0.15789473684210525,
+       "high": 0.2631578947368421,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 2,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.0,
+       "low": -0.15789473684210525,
+       "high": 0.15789473684210525,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 1,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": -0.05263157894736842,
+       "low": -0.21052631578947367,
+       "high": 0.0,
+       "range": "98.3%",
+       "exact_test_p": 1.0,
+       "questions_won": 0,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_search": {
+     "average": {
+      "difference": 0.15789473684210525,
+      "low": -0.017543859649122806,
+      "high": 0.3333333333333333,
+      "range": "97.5%",
+      "exact_test_p": 0.093505859375,
+      "questions_won": 10,
+      "questions_lost": 4,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.05263157894736842,
+       "low": -0.3684210526315789,
+       "high": 0.2631578947368421,
+       "range": "99.2%",
+       "exact_test_p": 1.0,
+       "questions_won": 2,
+       "questions_lost": 3,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.21052631578947367,
+       "low": -0.10526315789473684,
+       "high": 0.5263157894736842,
+       "range": "99.2%",
+       "exact_test_p": 0.21875,
+       "questions_won": 5,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.3157894736842105,
+       "low": 0.05263157894736842,
+       "high": 0.631578947368421,
+       "range": "99.2%",
+       "exact_test_p": 0.03125,
+       "questions_won": 6,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      }
+     }
+    },
+    "team_vs_agent": {
+     "average": {
+      "difference": 0.15789473684210525,
+      "low": 0.0,
+      "high": 0.3157894736842105,
+      "range": "97.5%",
+      "exact_test_p": 0.0780029296875,
+      "questions_won": 11,
+      "questions_lost": 4,
+      "conclusion": "not shown"
+     },
+     "models": {
+      "llama3.2": {
+       "difference": -0.10526315789473684,
+       "low": -0.47368421052631576,
+       "high": 0.2631578947368421,
+       "range": "99.2%",
+       "exact_test_p": 0.7265625,
+       "questions_won": 3,
+       "questions_lost": 5,
+       "conclusion": "not shown"
+      },
+      "qwen3.5": {
+       "difference": 0.21052631578947367,
+       "low": -0.10526315789473684,
+       "high": 0.5263157894736842,
+       "range": "99.2%",
+       "exact_test_p": 0.21875,
+       "questions_won": 5,
+       "questions_lost": 1,
+       "conclusion": "not shown"
+      },
+      "gemma4": {
+       "difference": 0.3684210526315789,
+       "low": 0.10526315789473684,
+       "high": 0.6842105263157895,
+       "range": "99.2%",
+       "exact_test_p": 0.015625,
+       "questions_won": 7,
+       "questions_lost": 0,
+       "conclusion": "not shown"
+      }
+     }
+    }
+   }
+  ],
+  "costs": {
+   "llama3.2": {
+    "standard": {
+     "answers": 19,
+     "median_s": 4.746,
+     "p95_s": 6.581,
+     "model_calls": 1.0,
+     "prompt_tokens": 2865.157894736842,
+     "answer_tokens": 74.36842105263158,
+     "errors": 0
+    },
+    "agentic": {
+     "answers": 19,
+     "median_s": 5.976,
+     "p95_s": 16.767,
+     "model_calls": 3.736842105263158,
+     "prompt_tokens": 4467.631578947368,
+     "answer_tokens": 306.05263157894734,
+     "errors": 0,
+     "simple_route": 4
+    },
+    "team": {
+     "answers": 19,
+     "median_s": 22.594,
+     "p95_s": 33.835,
+     "model_calls": 6.7368421052631575,
+     "prompt_tokens": 14697.157894736842,
+     "answer_tokens": 579.7894736842105,
+     "errors": 0,
+     "answers_with_a_failed_check": 1
+    },
+    "everything": {
+     "answers": 19,
+     "median_s": 33.215,
+     "p95_s": 34.839,
+     "model_calls": 1.0,
+     "prompt_tokens": 17257.526315789473,
+     "answer_tokens": 73.73684210526316,
+     "errors": 0
+    }
+   },
+   "qwen3.5": {
+    "standard": {
+     "answers": 19,
+     "median_s": 12.401,
+     "p95_s": 15.896,
+     "model_calls": 1.0,
+     "prompt_tokens": 3020.0526315789475,
+     "answer_tokens": 140.26315789473685,
+     "errors": 0
+    },
+    "agentic": {
+     "answers": 19,
+     "median_s": 16.429,
+     "p95_s": 40.647,
+     "model_calls": 3.4210526315789473,
+     "prompt_tokens": 5276.210526315789,
+     "answer_tokens": 324.7894736842105,
+     "errors": 0,
+     "simple_route": 10
+    },
+    "team": {
+     "answers": 19,
+     "median_s": 48.158,
+     "p95_s": 91.546,
+     "model_calls": 5.7894736842105265,
+     "prompt_tokens": 12426.315789473685,
+     "answer_tokens": 556.6315789473684,
+     "errors": 0,
+     "answers_with_a_failed_check": 0
+    },
+    "everything": {
+     "answers": 19,
+     "median_s": 57.709,
+     "p95_s": 59.69,
+     "model_calls": 1.0,
+     "prompt_tokens": 17750.57894736842,
+     "answer_tokens": 116.42105263157895,
+     "errors": 0
+    }
+   },
+   "gemma4": {
+    "standard": {
+     "answers": 19,
+     "median_s": 17.278,
+     "p95_s": 22.099,
+     "model_calls": 1.0,
+     "prompt_tokens": 3093.1052631578946,
+     "answer_tokens": 111.94736842105263,
+     "errors": 0
+    },
+    "agentic": {
+     "answers": 19,
+     "median_s": 20.837,
+     "p95_s": 53.319,
+     "model_calls": 3.1052631578947367,
+     "prompt_tokens": 4091.157894736842,
+     "answer_tokens": 245.94736842105263,
+     "errors": 0,
+     "simple_route": 8
+    },
+    "team": {
+     "answers": 19,
+     "median_s": 75.403,
+     "p95_s": 100.658,
+     "model_calls": 5.684210526315789,
+     "prompt_tokens": 12322.736842105263,
+     "answer_tokens": 542.5263157894736,
+     "errors": 0,
+     "answers_with_a_failed_check": 0
+    },
+    "everything": {
+     "answers": 19,
+     "median_s": 95.892,
+     "p95_s": 99.778,
+     "model_calls": 1.0,
+     "prompt_tokens": 18120.36842105263,
+     "answer_tokens": 125.10526315789474,
+     "errors": 0
+    }
+   }
+  },
+  "right_without_documents_by_keywords": {
+   "llama3.2": 0,
+   "qwen3.5": 3,
+   "gemma4": 4
+  }
+ }
+}

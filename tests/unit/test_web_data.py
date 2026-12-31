@@ -43,7 +43,8 @@ def _checks(answer: str, verification: dict, **changes) -> list[str]:
 
 
 def test_the_committed_files_are_up_to_date():
-    for name, data in (("race.json", DATA), ("results.json", RESULTS)):
+    for name, data in (("race.json", DATA), ("results.json", RESULTS),
+                       ("fair.json", export_web_data.build_fair())):
         assert (export_web_data.OUT_DIR / name).read_text() == export_web_data.render(data)
 
 
@@ -137,9 +138,10 @@ def test_text_the_check_never_sees_is_not_shown_as_confirmed():
 
 
 def test_a_sentence_that_starts_with_a_figure_keeps_its_check():
-    # The agent records this claim without the leading 10.
-    assert _checks("10 days are allowed [1].", _check(1, 1)) == ["confirmed"]
-    assert _checks("10 days are allowed [1].", _check(1, unverified_claims=["days are allowed [1]."])) == ["unconfirmed"]
+    ten, two = "10 days are allowed [1].", "20 days are allowed [3]."
+    assert _checks(ten, _check(1, 1)) == ["confirmed"]
+    assert _checks(f"{ten} {two}", _check(2, 1, unverified_claims=[ten])) == ["unconfirmed", "confirmed"]
+    assert _checks(f"- {ten}\n2) {two}", _check(2, 1, unverified_claims=[two])) == ["confirmed", "unconfirmed"]
 
 
 def test_a_failed_runs_error_message_is_not_shown_as_confirmed():

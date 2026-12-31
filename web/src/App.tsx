@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import type { RaceData, ResultsData } from "./data.ts";
+import type { FairData, RaceData, ResultsData } from "./data.ts";
 import { useData, useHash } from "./hooks.ts";
 import { viewAt } from "./race.ts";
 import { RaceView } from "./RaceView.tsx";
@@ -18,12 +18,13 @@ function NotLoaded({ what }: { what: string }) {
 export function App() {
   const { results, question } = viewAt(useHash());
   const race = useData<RaceData>("race.json", true);
-  const full = useData<ResultsData>("results.json", results);
+  const fair = useData<FairData>("fair.json", results);
+  const earlier = useData<ResultsData>("results.json", results);
   const main = useRef<HTMLElement>(null);
   const last = useRef(results);
 
   useEffect(() => {
-    document.title = results ? "Results of the full test. RAGBase" : "When is an AI agent worth it? RAGBase";
+    document.title = results ? "Results. RAGBase" : "When is an AI agent worth it? RAGBase";
     if (last.current === results) return;
     last.current = results;
     if (location.hash === "#scores") return; // The scores take the focus themselves, once they are drawn.
@@ -32,7 +33,7 @@ export function App() {
   }, [results]);
 
   // Coming back from a race that was opened in the results returns to its row, once.
-  const drawn = results && Boolean(full.data && race.data);
+  const drawn = results && Boolean(fair.data && earlier.data && race.data);
   useEffect(() => {
     const from = history.state as { row: string; y: number } | null;
     if (!drawn || !from) return;
@@ -56,8 +57,10 @@ export function App() {
       <main ref={main} tabIndex={-1}>
         {results ? (
           <>
-            {full.failed && <NotLoaded what="results" />}
-            {full.data && <ResultsView data={full.data} races={race.data?.questions.map((q) => q.id) ?? []} repo={REPO} />}
+            {(fair.failed || earlier.failed) && <NotLoaded what="results" />}
+            {fair.data && earlier.data && (
+              <ResultsView fair={fair.data} earlier={earlier.data} races={race.data?.questions.map((q) => q.id) ?? []} repo={REPO} />
+            )}
           </>
         ) : (
           <>

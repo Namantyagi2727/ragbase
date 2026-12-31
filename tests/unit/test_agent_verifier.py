@@ -37,6 +37,17 @@ def test_uncited_claims_are_not_numerically_checked():
     assert numeric_mismatches("The fine is 9,999 dollars for everyone here.", EV) == []
 
 
+def test_a_sentence_after_a_trailing_citation_is_checked_against_its_own_evidence():
+    # 0.08 is in passage 1, but the second sentence cites passage 2.
+    problems = numeric_mismatches("The fine is 1,200 dollars. [1] The adult limit is 0.08 percent. [2]", EV)
+    assert problems == ["The adult limit is 0.08 percent [2]. (not in cited evidence: 0.08)"]
+
+
+def test_a_figure_that_opens_a_sentence_is_checked():
+    assert numeric_mismatches("99 dollars is the highest fine [1].", EV) == [
+        "99 dollars is the highest fine [1]. (not in cited evidence: 99)"]
+
+
 def _assess(answer, verdicts=None, recommendation="accept", **kw):
     out = None if verdicts is None else VerifierOutput(
         verdicts=[ClaimVerdict(**v) for v in verdicts], recommendation=recommendation, **kw)
@@ -62,6 +73,13 @@ def test_supported_but_incomplete_answer_with_followup_requests_revision():
                 recommendation="insufficient_evidence", followup_query="limit for drivers under 21")
     assert v.grounding == "verified" and v.decision == "revise"
     assert v.followup_query == "limit for drivers under 21"
+
+
+def test_two_sentences_with_trailing_citations_each_need_a_verdict():
+    v = _assess("The adult limit is 0.08 percent. [1] Leave accrues at 1.5 days per month. [2]",
+                [{"claim_number": 1, "status": "supported", "evidence_ids": ["1"]}])
+    assert v.claims_checked == 2 and v.claims_verified == 1 and v.grounding == "incomplete"
+    assert v.unverified_claims == ["Leave accrues at 1.5 days per month [2]."]
 
 
 def test_verifier_schema_requires_claim_verdicts():

@@ -6,6 +6,7 @@
   --line: #d9dde1;
   --yellow: #ffe45c;
   --green: #8ce99a;
+  --blue: #9bd1ff;
   --pink: #ffb3d1;
   --sans: "Public Sans Variable", system-ui, sans-serif;
   --serif: Charter, "Bitstream Charter", Cambria, Georgia, serif;
@@ -18,6 +19,7 @@ body { color: var(--ink); font: 400 1rem/1.5 var(--sans); }
 #root { max-width: 88rem; margin: 0 auto; padding: 0 clamp(1rem, 3vw, 2.5rem) 3rem; }
 .yellow { --marker: var(--yellow); }
 .green { --marker: var(--green); }
+.blue { --marker: var(--blue); }
 .pink { --marker: var(--pink); }
 
 a { color: inherit; text-underline-offset: 0.2em; }
@@ -126,15 +128,20 @@ dialog::backdrop { background: rgb(31 35 40 / 0.5); }
 .sheet-of-paper + .about { margin-top: 1.5rem; }
 .whole { white-space: nowrap; }
 .scoring { margin-bottom: 1rem; }
-.scoring h2 { scroll-margin-top: 1rem; color: var(--ink); font-size: 1.15rem; line-height: 1.3; }
-.scoring h2:focus { outline: none; }
+.scoring :is(h2, h3) { scroll-margin-top: 1rem; color: var(--ink); font-size: 1.15rem; line-height: 1.3; }
+.scoring * + h2 { margin-top: 1.2rem; }
+.fair { color: var(--ink); }
+.scoring h3:focus { outline: none; }
+.earlier { margin-top: 3rem; }
+.earlier p + p { margin-top: 0.5rem; }
+.earlier h2 { font-size: clamp(1.5rem, 2.2vw, 2rem); line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance; }
 
 .axis { position: sticky; top: 0; z-index: 1; background: var(--paper); border-bottom: 1.5px solid var(--ink); }
 .key { display: flex; gap: 1.4rem; padding: 0.7rem 0 0.2rem; font-size: 0.95rem; }
 .ticks { position: relative; height: 1.7rem; font-size: 0.9rem; color: var(--quiet); font-variant-numeric: tabular-nums; }
 .ticks span { position: absolute; bottom: 0.2rem; transform: translateX(-50%); white-space: nowrap; }
 .group { padding: 1.4rem 0 0.35rem; }
-.group h2 { font-size: 1.05rem; line-height: 1.35; }
+.group h3 { font-size: 1.05rem; line-height: 1.35; }
 .group p { color: var(--quiet); font-size: 0.95rem; }
 .row { position: relative; scroll-margin: 6rem 0 5rem; }
 .row.active { background: var(--desk); box-shadow: -0.6rem 0 var(--desk), 0.6rem 0 var(--desk); }
@@ -166,6 +173,21 @@ thead th { position: sticky; top: 0; vertical-align: bottom; padding-block: 0.8r
 .scores caption { padding-bottom: 0.3rem; text-align: left; color: var(--quiet); }
 .scores thead th { position: static; padding-block: 0.4rem 0.3rem; background: none; }
 .scores .counted th { padding-top: 0.6rem; color: var(--quiet); }
+.differences :is(th, td) { padding-top: 0.35rem; vertical-align: top; }
+.differences span { display: block; color: var(--quiet); font-weight: 400; }
+.differences tbody th { white-space: nowrap; }
+
+/* The columns are the approach, the bar and the wait. The bar takes what is left. */
+.bars { max-width: none; }
+.bars thead th { position: static; background: none; }
+.bars th { white-space: nowrap; }
+.bars :is(th, td):nth-child(2) { width: 100%; padding-inline: 0; text-align: left; }
+.bars :is(th, td):nth-child(3) { padding-left: 1.5rem; }
+.bars tbody th + td { position: relative; height: 1.9rem; }
+.bars tbody th[scope="row"] { padding-right: 1.25rem; }
+.bar { position: absolute; inset-block: 0.2rem; background: var(--marker); border-radius: 5px 3px 6px 3px; line-height: 1.5rem; }
+.bar b { position: absolute; right: 100%; padding: 0 0.35rem; font-weight: 600; }
+.bar b:last-child { right: auto; left: 100%; }
 
 @media (min-width: 800px) {
   .axis, .group, .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); column-gap: 2rem; align-items: end; }
@@ -182,6 +204,7 @@ thead th { position: sticky; top: 0; vertical-align: bottom; padding-block: 0.8r
   table { padding-inline: 0.75rem; font-size: 0.85rem; }
   thead th { font-size: 0.8rem; }
   td, thead th + th { padding-left: 0.5rem; }
+  .differences td { white-space: normal; }
 }
 @media (max-width: 600px) {
   /* On a phone the first answer comes before the line about opening it. */
@@ -189,6 +212,12 @@ thead th { position: sticky; top: 0; vertical-align: bottom; padding-block: 0.8r
   .lane-top { grid-template-columns: 1fr; gap: 0.35rem; }
   .details { left: 0; }
   .scores td span { display: block; }
+  .differences { font-size: 0.8rem; }
+  .differences tbody th { white-space: normal; }
+  .differences :is(th, td) + :is(th, td) { padding-left: 0.5rem; }
+  .bars tbody th[scope="row"] { padding-right: 0.75rem; }
+  .bars :is(th, td):nth-child(3) { padding-left: 1.1rem; }
+  .bars thead th:last-child { white-space: normal; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }

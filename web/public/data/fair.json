@@ -1,0 +1,653 @@
+{
+ "source": "evals/published/2026-12-29_fair-test.json",
+ "approaches": [
+  {
+   "id": "standard",
+   "name": "Single search",
+   "color": "yellow"
+  },
+  {
+   "id": "agentic",
+   "name": "Agent",
+   "color": "green"
+  },
+  {
+   "id": "team",
+   "name": "Team",
+   "color": "blue"
+  },
+  {
+   "id": "everything",
+   "name": "Paste everything",
+   "color": "pink"
+  }
+ ],
+ "models": [
+  {
+   "id": "llama3.2",
+   "name": "llama3.2 3B"
+  },
+  {
+   "id": "qwen3.5",
+   "name": "qwen3.5 9B"
+  },
+  {
+   "id": "gemma4",
+   "name": "gemma4 12B"
+  }
+ ],
+ "full": {
+  "questions": 80,
+  "scorings": [
+   {
+    "scoredBy": "keywords",
+    "partlyRightCounts": null,
+    "right": {
+     "llama3.2": {
+      "standard": 31,
+      "agentic": 17,
+      "team": 27
+     },
+     "qwen3.5": {
+      "standard": 50,
+      "agentic": 42,
+      "team": 58
+     },
+     "gemma4": {
+      "standard": 56,
+      "agentic": 52,
+      "team": 64
+     }
+    },
+    "agentVsSearch": {
+     "difference": -0.10833333333333334,
+     "low": -0.175,
+     "high": -0.041666666666666664,
+     "conclusion": "clear loss, not worth it"
+    },
+    "teamVsSearch": {
+     "difference": 0.05,
+     "low": -0.025,
+     "high": 0.12916666666666668,
+     "conclusion": "not shown"
+    },
+    "teamVsAgent": {
+     "difference": 0.15833333333333333,
+     "low": 0.08333333333333333,
+     "high": 0.23333333333333334,
+     "conclusion": "clear gain"
+    }
+   },
+   {
+    "scoredBy": "reading_1",
+    "partlyRightCounts": "right",
+    "right": {
+     "llama3.2": {
+      "standard": 45,
+      "agentic": 35,
+      "team": 45
+     },
+     "qwen3.5": {
+      "standard": 61,
+      "agentic": 53,
+      "team": 67
+     },
+     "gemma4": {
+      "standard": 66,
+      "agentic": 61,
+      "team": 68
+     }
+    },
+    "agentVsSearch": {
+     "difference": -0.09583333333333334,
+     "low": -0.15833333333333333,
+     "high": -0.0375,
+     "conclusion": "clear loss, not worth it"
+    },
+    "teamVsSearch": {
+     "difference": 0.03333333333333333,
+     "low": -0.041666666666666664,
+     "high": 0.10833333333333334,
+     "conclusion": "not shown"
+    },
+    "teamVsAgent": {
+     "difference": 0.12916666666666668,
+     "low": 0.058333333333333334,
+     "high": 0.20416666666666666,
+     "conclusion": "clear gain"
+    }
+   },
+   {
+    "scoredBy": "reading_1",
+    "partlyRightCounts": "wrong",
+    "right": {
+     "llama3.2": {
+      "standard": 34,
+      "agentic": 23,
+      "team": 24
+     },
+     "qwen3.5": {
+      "standard": 46,
+      "agentic": 45,
+      "team": 56
+     },
+     "gemma4": {
+      "standard": 52,
+      "agentic": 50,
+      "team": 60
+     }
+    },
+    "agentVsSearch": {
+     "difference": -0.058333333333333334,
+     "low": -0.125,
+     "high": 0.008333333333333333,
+     "conclusion": "not worth it"
+    },
+    "teamVsSearch": {
+     "difference": 0.03333333333333333,
+     "low": -0.04583333333333333,
+     "high": 0.11666666666666667,
+     "conclusion": "not shown"
+    },
+    "teamVsAgent": {
+     "difference": 0.09166666666666666,
+     "low": 0.016666666666666666,
+     "high": 0.17083333333333334,
+     "conclusion": "clear gain"
+    }
+   },
+   {
+    "scoredBy": "reading_2",
+    "partlyRightCounts": "right",
+    "right": {
+     "llama3.2": {
+      "standard": 42,
+      "agentic": 32,
+      "team": 44
+     },
+     "qwen3.5": {
+      "standard": 61,
+      "agentic": 53,
+      "team": 67
+     },
+     "gemma4": {
+      "standard": 66,
+      "agentic": 61,
+      "team": 67
+     }
+    },
+    "agentVsSearch": {
+     "difference": -0.09583333333333334,
+     "low": -0.15416666666666667,
+     "high": -0.041666666666666664,
+     "conclusion": "clear loss, not worth it"
+    },
+    "teamVsSearch": {
+     "difference": 0.0375,
+     "low": -0.03333333333333333,
+     "high": 0.10833333333333334,
+     "conclusion": "not shown"
+    },
+    "teamVsAgent": {
+     "difference": 0.13333333333333333,
+     "low": 0.0625,
+     "high": 0.20833333333333334,
+     "conclusion": "clear gain"
+    }
+   },
+   {
+    "scoredBy": "reading_2",
+    "partlyRightCounts": "wrong",
+    "right": {
+     "llama3.2": {
+      "standard": 34,
+      "agentic": 23,
+      "team": 22
+     },
+     "qwen3.5": {
+      "standard": 47,
+      "agentic": 44,
+      "team": 56
+     },
+     "gemma4": {
+      "standard": 53,
+      "agentic": 51,
+      "team": 60
+     }
+    },
+    "agentVsSearch": {
+     "difference": -0.06666666666666667,
+     "low": -0.13333333333333333,
+     "high": 0.0,
+     "conclusion": "not worth it"
+    },
+    "teamVsSearch": {
+     "difference": 0.016666666666666666,
+     "low": -0.058333333333333334,
+     "high": 0.09583333333333334,
+     "conclusion": "not worth it"
+    },
+    "teamVsAgent": {
+     "difference": 0.08333333333333333,
+     "low": 0.0125,
+     "high": 0.15833333333333333,
+     "conclusion": "clear gain"
+    }
+   },
+   {
+    "scoredBy": "settled",
+    "partlyRightCounts": "right",
+    "right": {
+     "llama3.2": {
+      "standard": 44,
+      "agentic": 34,
+      "team": 45
+     },
+     "qwen3.5": {
+      "standard": 61,
+      "agentic": 53,
+      "team": 67
+     },
+     "gemma4": {
+      "standard": 65,
+      "agentic": 61,
+      "team": 68
+     }
+    },
+    "agentVsSearch": {
+     "difference": -0.09166666666666666,
+     "low": -0.15416666666666667,
+     "high": -0.03333333333333333,
+     "conclusion": "clear loss, not worth it"
+    },
+    "teamVsSearch": {
+     "difference": 0.041666666666666664,
+     "low": -0.029166666666666667,
+     "high": 0.11666666666666667,
+     "conclusion": "not shown"
+    },
+    "teamVsAgent": {
+     "difference": 0.13333333333333333,
+     "low": 0.0625,
+     "high": 0.20833333333333334,
+     "conclusion": "clear gain"
+    }
+   },
+   {
+    "scoredBy": "settled",
+    "partlyRightCounts": "wrong",
+    "right": {
+     "llama3.2": {
+      "standard": 35,
+      "agentic": 23,
+      "team": 22
+     },
+     "qwen3.5": {
+      "standard": 46,
+      "agentic": 45,
+      "team": 56
+     },
+     "gemma4": {
+      "standard": 52,
+      "agentic": 51,
+      "team": 60
+     }
+    },
+    "agentVsSearch": {
+     "difference": -0.058333333333333334,
+     "low": -0.12916666666666668,
+     "high": 0.008333333333333333,
+     "conclusion": "not worth it"
+    },
+    "teamVsSearch": {
+     "difference": 0.020833333333333332,
+     "low": -0.058333333333333334,
+     "high": 0.10416666666666667,
+     "conclusion": "not shown"
+    },
+    "teamVsAgent": {
+     "difference": 0.07916666666666666,
+     "low": 0.004166666666666667,
+     "high": 0.15416666666666667,
+     "conclusion": "not shown"
+    }
+   }
+  ],
+  "medianSeconds": {
+   "llama3.2": {
+    "standard": 4.934,
+    "agentic": 10.308,
+    "team": 26.873
+   },
+   "qwen3.5": {
+    "standard": 12.89,
+    "agentic": 23.002,
+    "team": 48.787
+   },
+   "gemma4": {
+    "standard": 18.031,
+    "agentic": 22.556,
+    "team": 72.951
+   }
+  }
+ },
+ "small": {
+  "questions": 19,
+  "scorings": [
+   {
+    "scoredBy": "keywords",
+    "partlyRightCounts": null,
+    "right": {
+     "llama3.2": {
+      "standard": 5,
+      "agentic": 5,
+      "team": 5,
+      "everything": 5
+     },
+     "qwen3.5": {
+      "standard": 14,
+      "agentic": 13,
+      "team": 16,
+      "everything": 18
+     },
+     "gemma4": {
+      "standard": 13,
+      "agentic": 14,
+      "team": 18,
+      "everything": 17
+     }
+    },
+    "agentVsSearch": {
+     "difference": 0.0,
+     "low": -0.12280701754385964,
+     "high": 0.12280701754385964,
+     "conclusion": "not shown"
+    },
+    "teamVsSearch": {
+     "difference": 0.12280701754385964,
+     "low": -0.03508771929824561,
+     "high": 0.2807017543859649,
+     "conclusion": "not shown"
+    },
+    "teamVsAgent": {
+     "difference": 0.12280701754385964,
+     "low": -0.05263157894736842,
+     "high": 0.2982456140350877,
+     "conclusion": "not shown"
+    }
+   },
+   {
+    "scoredBy": "reading_1",
+    "partlyRightCounts": "right",
+    "right": {
+     "llama3.2": {
+      "standard": 12,
+      "agentic": 12,
+      "team": 10,
+      "everything": 12
+     },
+     "qwen3.5": {
+      "standard": 13,
+      "agentic": 12,
+      "team": 16,
+      "everything": 19
+     },
+     "gemma4": {
+      "standard": 14,
+      "agentic": 14,
+      "team": 19,
+      "everything": 19
+     }
+    },
+    "agentVsSearch": {
+     "difference": -0.017543859649122806,
+     "low": -0.08771929824561403,
+     "high": 0.05263157894736842,
+     "conclusion": "not shown"
+    },
+    "teamVsSearch": {
+     "difference": 0.10526315789473684,
+     "low": -0.017543859649122806,
+     "high": 0.24561403508771928,
+     "conclusion": "not shown"
+    },
+    "teamVsAgent": {
+     "difference": 0.12280701754385964,
+     "low": 0.0,
+     "high": 0.2631578947368421,
+     "conclusion": "not shown"
+    }
+   },
+   {
+    "scoredBy": "reading_1",
+    "partlyRightCounts": "wrong",
+    "right": {
+     "llama3.2": {
+      "standard": 6,
+      "agentic": 7,
+      "team": 5,
+      "everything": 8
+     },
+     "qwen3.5": {
+      "standard": 10,
+      "agentic": 10,
+      "team": 14,
+      "everything": 18
+     },
+     "gemma4": {
+      "standard": 10,
+      "agentic": 9,
+      "team": 16,
+      "everything": 17
+     }
+    },
+    "agentVsSearch": {
+     "difference": 0.0,
+     "low": -0.10526315789473684,
+     "high": 0.08771929824561403,
+     "conclusion": "not shown"
+    },
+    "teamVsSearch": {
+     "difference": 0.15789473684210525,
+     "low": -0.017543859649122806,
+     "high": 0.3333333333333333,
+     "conclusion": "not shown"
+    },
+    "teamVsAgent": {
+     "difference": 0.15789473684210525,
+     "low": 0.0,
+     "high": 0.3157894736842105,
+     "conclusion": "not shown"
+    }
+   },
+   {
+    "scoredBy": "reading_2",
+    "partlyRightCounts": "right",
+    "right": {
+     "llama3.2": {
+      "standard": 12,
+      "agentic": 11,
+      "team": 9,
+      "everything": 12
+     },
+     "qwen3.5": {
+      "standard": 13,
+      "agentic": 12,
+      "team": 16,
+      "everything": 19
+     },
+     "gemma4": {
+      "standard": 13,
+      "agentic": 14,
+      "team": 19,
+      "everything": 19
+     }
+    },
+    "agentVsSearch": {
+     "difference": -0.017543859649122806,
+     "low": -0.10526315789473684,
+     "high": 0.07017543859649122,
+     "conclusion": "not shown"
+    },
+    "teamVsSearch": {
+     "difference": 0.10526315789473684,
+     "low": -0.017543859649122806,
+     "high": 0.24561403508771928,
+     "conclusion": "not shown"
+    },
+    "teamVsAgent": {
+     "difference": 0.12280701754385964,
+     "low": 0.0,
+     "high": 0.2631578947368421,
+     "conclusion": "not shown"
+    }
+   },
+   {
+    "scoredBy": "reading_2",
+    "partlyRightCounts": "wrong",
+    "right": {
+     "llama3.2": {
+      "standard": 6,
+      "agentic": 7,
+      "team": 5,
+      "everything": 8
+     },
+     "qwen3.5": {
+      "standard": 11,
+      "agentic": 10,
+      "team": 14,
+      "everything": 19
+     },
+     "gemma4": {
+      "standard": 10,
+      "agentic": 9,
+      "team": 16,
+      "everything": 17
+     }
+    },
+    "agentVsSearch": {
+     "difference": -0.017543859649122806,
+     "low": -0.12280701754385964,
+     "high": 0.08771929824561403,
+     "conclusion": "not shown"
+    },
+    "teamVsSearch": {
+     "difference": 0.14035087719298245,
+     "low": -0.03508771929824561,
+     "high": 0.3157894736842105,
+     "conclusion": "not shown"
+    },
+    "teamVsAgent": {
+     "difference": 0.15789473684210525,
+     "low": 0.0,
+     "high": 0.3157894736842105,
+     "conclusion": "not shown"
+    }
+   },
+   {
+    "scoredBy": "settled",
+    "partlyRightCounts": "right",
+    "right": {
+     "llama3.2": {
+      "standard": 12,
+      "agentic": 11,
+      "team": 10,
+      "everything": 12
+     },
+     "qwen3.5": {
+      "standard": 13,
+      "agentic": 12,
+      "team": 16,
+      "everything": 19
+     },
+     "gemma4": {
+      "standard": 13,
+      "agentic": 14,
+      "team": 19,
+      "everything": 19
+     }
+    },
+    "agentVsSearch": {
+     "difference": -0.017543859649122806,
+     "low": -0.10526315789473684,
+     "high": 0.07017543859649122,
+     "conclusion": "not shown"
+    },
+    "teamVsSearch": {
+     "difference": 0.12280701754385964,
+     "low": 0.0,
+     "high": 0.2631578947368421,
+     "conclusion": "not shown"
+    },
+    "teamVsAgent": {
+     "difference": 0.14035087719298245,
+     "low": 0.017543859649122806,
+     "high": 0.2807017543859649,
+     "conclusion": "not shown"
+    }
+   },
+   {
+    "scoredBy": "settled",
+    "partlyRightCounts": "wrong",
+    "right": {
+     "llama3.2": {
+      "standard": 6,
+      "agentic": 7,
+      "team": 5,
+      "everything": 8
+     },
+     "qwen3.5": {
+      "standard": 10,
+      "agentic": 10,
+      "team": 14,
+      "everything": 19
+     },
+     "gemma4": {
+      "standard": 10,
+      "agentic": 9,
+      "team": 16,
+      "everything": 17
+     }
+    },
+    "agentVsSearch": {
+     "difference": 0.0,
+     "low": -0.10526315789473684,
+     "high": 0.08771929824561403,
+     "conclusion": "not shown"
+    },
+    "teamVsSearch": {
+     "difference": 0.15789473684210525,
+     "low": -0.017543859649122806,
+     "high": 0.3333333333333333,
+     "conclusion": "not shown"
+    },
+    "teamVsAgent": {
+     "difference": 0.15789473684210525,
+     "low": 0.0,
+     "high": 0.3157894736842105,
+     "conclusion": "not shown"
+    }
+   }
+  ],
+  "medianSeconds": {
+   "llama3.2": {
+    "standard": 4.746,
+    "agentic": 5.976,
+    "team": 22.594,
+    "everything": 33.215
+   },
+   "qwen3.5": {
+    "standard": 12.401,
+    "agentic": 16.429,
+    "team": 48.158,
+    "everything": 57.709
+   },
+   "gemma4": {
+    "standard": 17.278,
+    "agentic": 20.837,
+    "team": 75.403,
+    "everything": 95.892
+   }
+  }
+ }
+}
