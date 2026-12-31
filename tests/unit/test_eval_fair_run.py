@@ -11,8 +11,8 @@ import httpx
 import pytest
 
 import config
-from answer_rules import ANSWER_LINE, SHARED_RULES
 from agent.team_prompts import Note
+from answer_rules import ANSWER_LINE, SHARED_RULES
 from evals import compare, dataset, judge, report, runner
 from evals.__main__ import main as cli
 from evals.meter import MeteredModel, PromptTooLongError, estimate_tokens
@@ -240,7 +240,7 @@ def test_documents_that_do_not_fit_are_left_out_of_the_turns(locked_file, tmp_pa
         cfg = h.config_for(tmp_path, modes=[*THREE, "no_documents"], out_dir=str(tmp_path / name))
         if name == "beta":
             real = runner.load_documents
-            monkeypatch.setattr(runner, "load_documents", lambda folder: [
+            monkeypatch.setattr(runner, "load_documents", lambda folder, real=real: [
                 d.model_copy(update={"page_content": d.page_content + " 1.2" * 3000}) for d in real(folder)])
         h.run(cfg)
     fits, too_long = (json.loads((tmp_path / name / "config.json").read_text())["order"] for name in ("alpha", "beta"))

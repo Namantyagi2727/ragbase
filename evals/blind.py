@@ -27,14 +27,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import random
 import os
+import random
 import re
 import subprocess
 from pathlib import Path
 from typing import Iterable
 
-from answer_rules import _AGENT_NOTE_RE       # the notes that the scorer leaves out too
+from answer_rules import _AGENT_NOTE_RE  # the notes that the scorer leaves out too
 from citations import CITE_RE
 from evals.dataset import Case
 

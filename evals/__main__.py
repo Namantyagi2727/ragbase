@@ -40,7 +40,6 @@ from evals.dataset import LABEL_VERSIONS, LockedQuestionsError, question_set
 from evals.metrics import SCORING_VERSIONS
 from llm import LLMError
 
-
 MODES_HELP = "standard,agentic,team,everything,no_documents"
 LOCKED_RUN_HELP = f"""The final run on locked questions, once for each model:
 

@@ -43,7 +43,8 @@ def _checks(answer: str, verification: dict, **changes) -> list[str]:
 
 
 def test_the_committed_files_are_up_to_date():
-    for name, data in (("race.json", DATA), ("results.json", RESULTS)):
+    for name, data in (("race.json", DATA), ("results.json", RESULTS),
+                       ("fair.json", export_web_data.build_fair())):
         assert (export_web_data.OUT_DIR / name).read_text() == export_web_data.render(data)
 
 

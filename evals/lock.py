@@ -25,7 +25,14 @@ from pathlib import Path
 from typing import Any, Optional
 
 from evals.blind import check_private
-from evals.dataset import EVALS, Case, LockedQuestionsError, corpus_manifest, parse_locked, question_set
+from evals.dataset import (
+    EVALS,
+    Case,
+    LockedQuestionsError,
+    corpus_manifest,
+    parse_locked,
+    question_set,
+)
 
 RUNS_FILE = EVALS / "results" / "locked_runs.json"
 
