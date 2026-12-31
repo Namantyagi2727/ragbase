@@ -25,8 +25,9 @@ your machine with [Ollama](https://ollama.com) by default.
 
 The page shows a single search (Standard RAG) and the agent (Agentic RAG)
 answering the same question. Every sentence with a citation opens the source
-page it points to. A second view charts all 42 benchmark questions: how long
-each approach took, and how its answers were scored. You need to install nothing
+page it points to. A second view shows the results: the
+[fair test](#is-an-agent-worth-it-the-fair-test) on 80 new questions, and the
+first test with all its 42 questions. You need to install nothing
 to use it. To try your own
 documents and questions, run the app locally.
 
@@ -57,9 +58,9 @@ traces and verification results.
   citations and refines at most once, with a structured execution trace.
 - **Honest verification wording** — a citation or a verifier verdict is
   presented as evidence about an answer, never as proof that it is correct.
-- **Evaluation framework** — a human-reviewed benchmark comparing the
-  original code, Standard RAG and Agentic RAG, with versioned labels and
-  scoring ([results](#evaluation), [full evaluation](docs/EVALUATION.md)).
+- **A fair test of agents** — 80 locked questions, three
+  models, one search against an agent and a team of agents, with the rules set
+  before the run ([results](#evaluation), [full evaluation](docs/EVALUATION.md)).
 - **CI/CD** — linting, unit and integration tests on every pull request, a
   manually triggered live-inference workflow, a GitHub Pages workflow for the
   web page, and a pinned deployment for the Streamlit showcase.
@@ -158,6 +159,88 @@ the reranker (`cross-encoder/ms-marco-MiniLM-L-6-v2`) are set in `config.py`.
 
 ## Evaluation
 
+### Is an agent worth it? The fair test
+
+**No, not in this test.** On 80 new questions, with three local models, the
+agent got fewer answers right than one search, whichever way the answers were
+scored. A team of agents (a lead, researchers and a checker) got a few more
+right than one search, but too few to rule out chance, and it took about 4 to
+5.5 times as long.
+
+Nothing was tuned on these questions. A language model wrote them and others
+checked them. They were locked with a checksum, together with the approaches
+and the rules for every conclusion, before the one real run (finished
+2026-12-29). They ask about six long documents, the 2017 and 2025 editions of
+NIST's Digital Identity Guidelines, and the mix favours an agent: several
+documents, two steps, comparing editions, conflicting rules, and questions the
+documents don't answer.
+
+Right answers out of 80, by the settled marks, and the median wait. The first
+number counts partly right answers as wrong, the second counts them as right:
+
+| Model | Single search | Agent | Team |
+|---|---|---|---|
+| llama3.2 3B | 35 to 44 right, 4.9 s | 23 to 34 right, 10.3 s | 22 to 45 right, 26.9 s |
+| qwen3.5 9B | 46 to 61 right, 12.9 s | 45 to 53 right, 23.0 s | 56 to 67 right, 48.8 s |
+| gemma4 12B | 52 to 65 right, 18.0 s | 51 to 61 right, 22.6 s | 60 to 68 right, 73.0 s |
+
+The same comparison by all seven ways of scoring, in percentage points,
+averaged over the three models. The rows are the same answers scored in
+different ways, not seven separate tests. **Bold** means clear by the rules set
+before the run:
+
+| Scored by | Partly right answers | Agent minus single search (95% range) | Team minus single search (97.5% range) | Team minus agent (97.5% range) |
+|---|---|---|---|---|
+| Keyword check | not detected | **-10.8 (-17.5 to -4.2)** | +5.0 (-2.5 to +12.9) | **+15.8 (+8.3 to +23.3)** |
+| First reading | count as wrong | -5.8 (-12.5 to +0.8) | +3.3 (-4.6 to +11.7) | **+9.2 (+1.7 to +17.1)** |
+| Second reading | count as wrong | -6.7 (-13.3 to 0.0) | +1.7 (-5.8 to +9.6) | **+8.3 (+1.3 to +15.8)** |
+| Settled marks | count as wrong | -5.8 (-12.9 to +0.8) | +2.1 (-5.8 to +10.4) | +7.9 (+0.4 to +15.4) |
+| First reading | count as right | **-9.6 (-15.8 to -3.8)** | +3.3 (-4.2 to +10.8) | **+12.9 (+5.8 to +20.4)** |
+| Second reading | count as right | **-9.6 (-15.4 to -4.2)** | +3.8 (-3.3 to +10.8) | **+13.3 (+6.3 to +20.8)** |
+| Settled marks | count as right | **-9.2 (-15.4 to -3.3)** | +4.2 (-2.9 to +11.7) | **+13.3 (+6.3 to +20.8)** |
+
+- **The agent wasn't worth it.** In every row, even the best end of the range
+  is below the 10-point gain that was set as worthwhile. Whether it was clearly
+  *worse* depends on the scoring: yes by the keyword check and if partly right
+  answers count as right, no if they count as wrong. The gap is widest with the
+  smallest model. With each of the two larger ones the agent is only one answer
+  behind by the settled marks if partly right answers count as wrong, so for
+  those models alone, whether it is worth it depends on the scoring.
+- **The team didn't clearly beat one search.** It was 1.7 to 5.0 points ahead
+  on average, and every range includes zero. With the two larger models it was
+  ahead in every row, with the smallest it was behind in four of the seven.
+  None of that is clear for any single model. Whether the team could still be
+  worth it depends on the scoring.
+- **The team was ahead of the single agent in every row**, clearly in six of
+  the seven. In the seventh it just misses (0.029 in the exact test, where
+  0.025 is needed), so by the rules this one *depends on the scoring*.
+- **Pasting everything into the prompt didn't fit**: an estimated 282,000
+  tokens, against a window of 12,288. On a shorter set of documents, with 19 of
+  the same questions, it got 17 to 19 right with the two larger models and 8 to
+  12 with the smallest. No comparison there was clear, and none with pasting
+  everything was planned.
+
+**Who scored it.** Language models did most of it. Two of them read all 1,245
+answers (also those to the 19 repeated questions, and those written without
+documents) without being told which approach wrote them. They disagreed on 36
+different texts. The plan was that a person settles those. After the run, but
+before any score was opened, this was changed: two more language models read
+the 36 and settled the 26 they agreed on, and the author settled the other 10
+from shortened versions. Most of the 36 were judgement calls. The settled marks
+are what turns the team's lead over the agent from clear into "depends on the
+scoring". All four readers are models from one company, so they can share
+mistakes.
+
+The scores, ranges, times and conclusions are in
+[evals/published/2026-12-29_fair-test.json](evals/published/2026-12-29_fair-test.json).
+The questions stay unpublished. How the test was built and scored, and its
+limits: [docs/EVALUATION.md](docs/EVALUATION.md#the-fair-test).
+
+### The first test: 42 questions, one small model
+
+This earlier test (October 2026) led to the fair one. It uses a small made-up
+set of documents, and the agent had been fixed on the same questions.
+
 RAGBase was evaluated on **42 human-reviewed questions** over a synthetic
 eight-document corpus, with **three repeats** of each question, comparing
 three systems on one local machine:
@@ -211,7 +294,7 @@ refusals — which were fixed and re-measured in separately labelled runs.
 Label and scoring changes are versioned and reported separately from
 application changes ([change log](docs/EVALUATION_CHANGELOG.md)).
 
-### Results
+#### Results
 
 42 questions × 3 repeats = **126 responses per system**; final labels v1.3,
 scorer v1.2; `llama3.2` 3B via Ollama on one Apple Silicon Mac. The original
@@ -360,7 +443,7 @@ changes; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#updating-the-deployment).
 
 ## Known limitations
 
-- On the benchmark the agent got fewer answers right than Standard RAG, and it
+- In both tests the agent got fewer answers right than a single search, and it
   costs more model calls and time. How clear the gap is depends on how partly
   right answers are counted.
 - Multi-document questions remain weak in both modes, and neither corrected
@@ -370,9 +453,9 @@ changes; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#updating-the-deployment).
 - The claim verifier is a small model: it rejects some supported claims and
   accepts some incorrect ones. Citations show provenance, not correctness.
 - Tabular Q&A answers most but not all questions in its test suite.
-- The evaluation uses one small local model, one machine and 42 synthetic
-  questions. The keyword proxy, the LLM judge and the two readings can all be
-  wrong.
+- Both tests ran on one machine with small local models (3B to 12B). Language
+  models did most of the scoring. The keyword check, the LLM judge and the
+  readings can all be wrong.
 - Not a production service: no authentication, multi-user deployment or
   persistent storage beyond the local index.
 

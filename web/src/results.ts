@@ -1,4 +1,4 @@
-import type { Approach, Figures, QuestionFigures, Result, ResultQuestion, Score, Scoring, Tally, Verdict } from "./data.ts";
+import type { Approach, FairScoring, Figures, QuestionFigures, Result, ResultQuestion, Score, Scoring, Tally, Verdict } from "./data.ts";
 
 /** What each question type in the benchmark tests, in plain words. */
 const GROUP_NAMES: Record<string, string> = {
@@ -62,7 +62,7 @@ export function timesAsLong(ratio: number): string {
   return rounded === 2 ? "about twice as long" : `about ${rounded} times as long`;
 }
 
-/** The full test's result in one sentence. It says who got more right only if the verdict does. */
+/** The earlier test's result in one sentence. It says who got more right only if the verdict does. */
 export function answer(test: { verdict: Verdict; approaches: Record<string, Figures> }, where: string): string {
   const { verdict: { winner }, approaches: { agentic, standard } } = test;
   const took = `took ${timesAsLong(agentic!.medianSeconds / standard!.medianSeconds)}`;
@@ -85,12 +85,13 @@ export function signed(share: number): string {
   return n === "0.0" ? n : `${share < 0 ? "\u2212" : "+"}${n}`;
 }
 
-const SCORED_BY: Record<Scoring["scoredBy"], string> = {
-  keywords: "Keyword check", reading_1: "First reading", reading_2: "Second reading",
+const SCORED_BY: Record<FairScoring["scoredBy"], string> = {
+  keywords: "Keyword check", reading_1: "First reading", reading_2: "Second reading", settled: "Settled marks",
 };
 
 /** The scorings in the order of the page: the keyword check, then the readings with partly right answers wrong, then right. */
-export function scoringGroups(scorings: Scoring[]): { count: Scoring["partlyRightCounts"]; rows: (Scoring & { name: string })[] }[] {
+export function scoringGroups<S extends Pick<FairScoring, "scoredBy" | "partlyRightCounts">>(scorings: S[]):
+  { count: S["partlyRightCounts"]; rows: (S & { name: string })[] }[] {
   return ([null, "wrong", "right"] as const).map((count) => ({
     count, rows: scorings.filter((s) => s.partlyRightCounts === count).map((s) => ({ ...s, name: SCORED_BY[s.scoredBy] })),
   }));

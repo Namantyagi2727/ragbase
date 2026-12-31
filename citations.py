@@ -59,8 +59,16 @@ _LEGACY_ID_RE = re.compile(r"(?:E[-\s]?|#)?(\d+)")
 # e.g. "[handbook.pdf @ p.2]" or "[Source: travel.txt]".
 _NON_EVIDENCE_RE = re.compile(r"\[(?!\s*\d)[^\[\]\n]*(?:@|\.pdf|\.docx|\.txt|\.csv|\.xlsx|source)[^\[\]\n]*\]", re.I)
 # Move citations that follow sentence punctuation onto the sentence they cite:
-# "45 dollars. [1]" -> "45 dollars [1]."
-_TRAILING_CITE_RE = re.compile(r"([.!?])\s*((?:\[\s*\d{1,3}(?:\s*[,;]\s*\d{1,3})*\s*\]\s*)+)")
+# "45 dollars. [1] Next" -> "45 dollars [1]. Next". They can also sit on the lines
+# below, but only if nothing else does: a line that starts with a citation keeps it.
+_CITE = r"\[\s*\d{1,3}(?:\s*[,;]\s*\d{1,3})*\s*\]"
+_TRAILING_CITE_RE = re.compile(
+    rf"([.!?])(?:\s*({_CITE}(?:\s*{_CITE})*)(?=[^\S\n]*(?:\n|$))"
+    rf"|[^\S\n]*({_CITE}(?:[^\S\n]*{_CITE})*))")
+# In "1. [2] Text" the full stop belongs to the list number, not to a sentence, so it becomes "1) [2] Text".
+_LIST_NUMBER_RE = re.compile(r"^([^\S\n]*\d{1,3})\.(?=[^\S\n]*\[)", re.M)
+# A bullet, or a number with "." or ")" and a space. "60 dollars" and ".02 percent" are not list markers.
+_LIST_MARKER_RE = re.compile(r"^(?:[-*•\s]|\d{1,3}[.)]\s)+")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 _SKIP_LINE_RE = re.compile(r"^\s*(?:#+\s*|\*\*)?\s*(?:sources?|references?|citations?)\s*:?\**\s*", re.I)
 
@@ -207,12 +215,17 @@ def is_full_abstention(text: str, cited: bool = False) -> bool:
     return is_abstention(text) and not cited and not substantive_clauses(text)
 
 
+def strip_list_marker(text: str) -> str:
+    return _LIST_MARKER_RE.sub("", text)
+
+
 def split_claims(text: str) -> list[str]:
     """Split an answer into sentence-level claims, skipping headings and source lists."""
-    normalized = _TRAILING_CITE_RE.sub(r" \2\1", text)
+    normalized = _TRAILING_CITE_RE.sub(
+        lambda m: f" {' '.join((m[2] or m[3]).split())}{m[1]}", _LIST_NUMBER_RE.sub(r"\1)", text))
     claims = []
     for raw in _SENTENCE_SPLIT_RE.split(normalized):
-        s = raw.strip().lstrip("-*•0123456789. )").strip()
+        s = strip_list_marker(raw).strip()
         if not s or _SKIP_LINE_RE.match(s):
             continue
         words = CITE_RE.sub("", s).split()

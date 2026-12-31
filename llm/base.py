@@ -27,6 +27,13 @@ class LLMResult:
     completion_tokens: int | None = None
     is_mock: bool = False             # True for scripted/mock output, never real reasoning
     metadata: dict[str, Any] = field(default_factory=dict)
+    # What the server reports about the call; None when the backend doesn't say.
+    load_s: float | None = None              # loading the model
+    prompt_s: float | None = None            # reading the prompt, without any reused part
+    answer_s: float | None = None            # writing the answer
+    cached_prompt_tokens: int | None = None  # prompt tokens reused from an earlier call
+    stop_reason: str | None = None           # "stop", or "length" when a limit ended the answer
+    thinking: bool | None = None             # True when the model also returned thinking text
 
 
 class LLMError(RuntimeError):
@@ -42,7 +49,14 @@ class LLMTimeoutError(LLMError):
 
 
 class LLMResponseError(LLMError):
-    """The backend responded with an error or a malformed payload."""
+    """The backend responded with an error or a malformed payload.
+
+    http_status and detail (what the server said) are only set for HTTP errors from Ollama.
+    """
+
+    def __init__(self, *args, http_status: int | None = None, detail: str = ""):
+        super().__init__(*args)
+        self.http_status, self.detail = http_status, detail
 
 
 class LLMAuthError(LLMError):

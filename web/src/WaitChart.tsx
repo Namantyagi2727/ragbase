@@ -52,7 +52,7 @@ export function WaitChart({ groups, approaches, races }: Props) {
       {drawn.map(({ group, rows }) => (
         <section key={group.category}>
           <div className="group">
-            <h2>{group.name}</h2>
+            <h3>{group.name}</h3>
             <p>Right: {approaches.map((a, i) =>
               `${a.name.toLowerCase()} ${group.totals[a.id]!.correct} of ${group.totals[a.id]!.answers}${i === 0 ? " runs" : ""}`).join(", ")}</p>
           </div>

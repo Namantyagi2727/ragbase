@@ -169,3 +169,50 @@ def test_reranker_falls_back_to_fused_order_on_failure(monkeypatch):
     base = _hybrid([0, 1, 2, 3], top_k=2)
     rr = r.CrossEncoderReranker(base_retriever=base, top_k=2)
     assert len(rr.invoke("dollars")) == 2
+
+
+# --- searching inside one document ------------------------------------------
+
+def test_a_search_inside_one_document_reaches_all_of_it_in_a_large_library(tmp_path):
+    """With 900 passages, the document searched for is further from the question than 890 others."""
+    from langchain_core.embeddings import Embeddings
+
+    import ingest
+
+    class Distance(Embeddings):
+        """Places a text at the number it ends with, and a question at zero."""
+
+        def embed_query(self, text):
+            return [0.0, 0.0]
+
+        def embed_documents(self, texts):
+            return [[float(t.split()[-1]), 0.0] for t in texts]
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    for d in range(90):
+        text = "\n\n".join(f"passage about subject {d} {'x' * 450} {d * 10 + i}" for i in range(10))
+        (docs / f"doc{d:02}.txt").write_text(text)
+    ingest.ingest_documents(str(docs), index_dir=str(tmp_path / "index"), embed_model="fake", embeddings=Distance())
+    hybrid = r.get_retriever(str(tmp_path / "index"), reranking=False, embeddings=Distance())
+    assert len(hybrid.chunks_meta) == 900
+    for source in ("doc00.txt", "doc50.txt", "doc89.txt"):
+        assert len(hybrid._semantic_ids("a question", 20, {source})) == 10
+
+
+def test_searching_all_of_a_document_changes_nothing_for_the_small_library(tmp_path):
+    """It has fewer than 100 passages, which is how many were ranked before filtering until now."""
+    from langchain_core.embeddings import DeterministicFakeEmbedding
+
+    import ingest
+    from evals.dataset import CORPUS_DIR, load_cases
+
+    fake = DeterministicFakeEmbedding(size=32)
+    ingest.ingest_documents(str(CORPUS_DIR), index_dir=str(tmp_path), embed_model="fake", embeddings=fake)
+    hybrid = r.get_retriever(str(tmp_path), reranking=False, embeddings=fake)
+    assert len(hybrid.chunks_meta) < 100
+    for case in load_cases():
+        for source in hybrid.sources():
+            before = hybrid.vectorstore.similarity_search(
+                case.question, k=20, fetch_k=100, filter=lambda md, s=source: md["source"] == s)
+            assert hybrid._semantic_ids(case.question, 20, {source}) == [d.metadata["chunk_id"] for d in before]

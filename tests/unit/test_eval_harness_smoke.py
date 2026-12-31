@@ -49,6 +49,18 @@ class ScriptedModel:
                          prompt_tokens=10, completion_tokens=5)
 
 
+def _no_server(*args, **kwargs):
+    raise runner.httpx.ConnectError("no network in tests")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def no_server():
+    """A run asks Ollama for its version. These tests must not depend on a server, or disturb one."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(runner.httpx, "get", _no_server)
+        yield
+
+
 @pytest.fixture(scope="module")
 def run_dir(tmp_path_factory):
     out = tmp_path_factory.mktemp("smoke_run")
@@ -69,6 +81,20 @@ def test_run_writes_records_config_and_fixed_retrieval(run_dir):
     assert meta["environment"]["corpus_checksum"] and meta["environment"]["git_commit"]
     assert meta["dataset_review_status"] == ["approved"]
     assert len((run_dir / "fixed_retrieval.jsonl").read_text().splitlines()) == 4
+
+
+def test_the_default_run_keeps_its_record_fields_and_order(run_dir):
+    records = [json.loads(line) for line in (run_dir / "records.jsonl").read_text().splitlines()]
+    ids = [c.id for c in load_cases() if c.id in ("F02", "U01", "M01", "R01")]
+    assert [(r["repeat"], r["mode"], r["case_id"]) for r in records] == [
+        (n, mode, cid) for n in (1, 2) for mode in ("standard", "agentic") for cid in ids]
+    fields = ["answer", "abstained", "evidence", "cited_ids", "citations", "numeric_mismatches", "llm_calls",
+              "retrieval_calls", "prompt_tokens", "completion_tokens", "latency_s", "status"]
+    assert list(records[0])[:len(fields)] == fields
+    assert {"mode", "repeat", "case_id", "category", "seed"} <= records[0].keys()
+    assert {"verification", "route", "planner_fallback", "revision_count", "error", "trace",
+            "source_selections"} <= records[-1].keys()
+    assert "warm_up" not in json.loads((run_dir / "config.json").read_text())["runtime"][0]
 
 
 def test_rerun_resumes_without_duplicating_records(run_dir):

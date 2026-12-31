@@ -31,7 +31,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from evals.dataset import load_cases
-from evals.report import load_rows
+from evals.report import load_rows, run_cases
 from llm import ChatModel
 from llm.structured import complete_structured
 
@@ -141,7 +141,7 @@ def judge_messages(case, answer: str, evidence_texts: list[str], rubric: str = "
 
 
 def select_items(rows: list[dict], max_items: int, modes: list[str], case_ids: list[str], seed: int) -> list[dict]:
-    pool = [r for r in rows if r["mode"] in modes and r["repeat"] == 1 and (not case_ids or r["case_id"] in case_ids)]
+    pool = [r for r in rows if r["mode"] in modes and r["repeat"] == 1 and r.get("status") != "does_not_fit" and (not case_ids or r["case_id"] in case_ids)]
     rng = random.Random(seed)
     rng.shuffle(pool)
     return pool[:max_items] if max_items else pool
@@ -152,8 +152,8 @@ def run(run_dir: Path, model: ChatModel, max_items: int = 10, judgments: int = 1
         seed: int = 7, estimate_only: bool = False, progress=print, rubric: str = "3",
         labels: str = "1.0", out_dir: Path | None = None) -> dict:
     """Judge a run's answers. Outputs go to out_dir (default: run_dir); run_dir is only read."""
-    _, rows = load_rows(run_dir, labels=labels)
-    cases = {c.id: c for c in load_cases(labels=labels)}
+    meta, rows = load_rows(run_dir, labels=labels)
+    cases = run_cases(meta, labels)
     schema = RUBRICS[rubric][1]
     items = select_items(rows, max_items, list(modes), list(case_ids), seed)
     if estimate_only:
@@ -162,10 +162,13 @@ def run(run_dir: Path, model: ChatModel, max_items: int = 10, judgments: int = 1
     for n, row in enumerate(items, start=1):
         item_id = f"J{n:03d}"
         mapping[item_id] = {"mode": row["mode"], "case_id": row["case_id"], "repeat": row["repeat"]}
+        evidence = row.get("evidence") or []
+        if row["mode"] == "everything":          # the judge can't read every document, so show what was cited
+            evidence = [e for e in evidence if e["eid"] in row["cited_ids"]]
         for j in range(judgments):
             t = time.perf_counter()
             res = complete_structured(model, judge_messages(cases[row["case_id"]], row.get("answer") or "",
-                                                            [e["text"] for e in row.get("evidence") or []], rubric),
+                                                            [e["text"] for e in evidence], rubric),
                                       schema, temperature=0.0)
             timings.append(time.perf_counter() - t)
             verdict = res.value.model_dump() if res.value else None

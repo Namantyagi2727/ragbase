@@ -4,6 +4,262 @@ How RAGBase was evaluated and what was found. These results are specific to
 this benchmark and these conditions. They are not a general accuracy,
 reliability or hallucination-rate claim.
 
+There are two tests. The [fair test](#the-fair-test) came last and is the main
+one. Everything from [Protocol](#protocol) on is about the first test, with 42
+questions.
+
+## The fair test
+
+*Finished 2026-12-29, commit `3f9b04d`. The earlier test starts at
+[Protocol](#protocol).*
+
+**Question:** is one search enough, or is an agent or a team of agents worth
+the extra time?
+
+**Answer:** the agent wasn't worth it. The team didn't clearly beat one search.
+Whether the agent was clearly worse, and whether the team was clearly better
+than the agent, depends on the scoring.
+
+### What was compared
+
+| | |
+|---|---|
+| Questions | 80, each asked once per model and approach. 15 with one fact to look up, 16 with two steps, 16 over several documents, 12 comparing editions, 8 on conflicting information or which rule applies, 1 with a mistake in the question, 6 only partly in the documents and 6 not in them. The mix favours an agent |
+| Documents | Six volumes of NIST's Digital Identity Guidelines, 2017 and 2025, about 1.07 million characters ([sources](../evals/sets/nist/README.md)) |
+| Models | `llama3.2:3b`, `qwen3.5:9b-q4_K_M`, `gemma4:12b-it-qat`, through Ollama on one Mac, thinking off. Digests are in the results file |
+| Every approach | The same window (12,288 tokens), reply limit (1,024 tokens), time limit (600 s) and scoring |
+| Every approach that searches | The same index and search: passages of 1,200 characters with their document's title and year, 50 candidates, the reranker, and an answer written from up to 12 passages. The app's own defaults are smaller |
+
+| Approach | What it does |
+|---|---|
+| Single search | One search, one model call |
+| Agent | Plans, searches, answers, checks its claims and can improve the answer once. It takes a simple route, like the single search, when it judges a question simple: 7 of 80 times with llama3.2, 35 with qwen3.5, 40 with gemma4 |
+| Team | A lead splits the question, researchers search separately, the lead writes, and a checker can send it back once. The team is part of the evaluation, not of the app |
+| Paste everything | All documents in one prompt, without a search |
+
+The same questions were also asked without any documents, to see what the
+models already know. By the keyword check alone they got 3, 11 and 18 of 80
+right (3B, 9B and 12B). Some of those are refusals on questions that the
+documents don't answer either. This isn't an approach, so it isn't compared
+with one.
+
+### Rules set before the run
+
+- The questions, approaches, settings and rules were locked with a checksum.
+  Every model ran once, without a restart, and no answer was asked twice.
+- The **main comparison** is the agent minus the single search, averaged over
+  the three models. Two planned **extra comparisons** are the team against the
+  single search and against the agent. They share the 5% error rate, so each
+  uses a 97.5% range and needs an exact test below 0.025.
+- For **one model alone** the limits are stricter, because three models give
+  three chances of a lucky result: a 98.3% range and an exact test below 0.0167
+  for the agent against the single search, and a 99.2% range and 0.0083 for
+  each comparison with the team.
+- The **range** comes from redrawing the 80 questions 100,000 times. The
+  **exact test** asks how often a difference this large would come up by
+  chance.
+- **Clear** needs both: a range that leaves out zero, and the exact test below
+  its limit.
+- **Not worth it** means that the whole range is below a gain of 10 points, on
+  enough questions to have noticed such a gain. 80 are enough, 19 aren't.
+- **Not shown** means that the test can't tell. It doesn't mean that the two
+  are equal.
+- If the scorings don't agree, the conclusion is **depends on the scoring**.
+- Anything else, such as paste everything or one question type, is only
+  described, without naming a winner.
+
+### Results
+
+| Over all seven scorings | Average over the models | llama3.2 3B | qwen3.5 9B | gemma4 12B |
+|---|---|---|---|---|
+| Agent against single search | Not worth it. Whether it is a clear loss depends on the scoring | Not worth it. Whether it is a clear loss depends on the scoring | No clear difference. Whether it is worth it depends on the scoring | No clear difference. Whether it is worth it depends on the scoring |
+| Team against single search | No clear difference. Whether it is worth it depends on the scoring | No clear difference. Whether it is worth it depends on the scoring | Not shown | Not shown |
+| Team against agent | Whether the team is clearly better depends on the scoring | Not shown | Whether the team is clearly better depends on the scoring | Not shown |
+
+Averaged over the three models, agent minus single search (95% range):
+
+| Scored by | Partly right answers | Difference in points (range) | Questions won / lost | Exact test | Conclusion |
+|---|---|---|---|---|---|
+| Keyword check | not detected | -10.8 (-17.5 to -4.2) | 11 / 30 | 0.004 | clear loss, not worth it |
+| First reading | count as wrong | -5.8 (-12.5 to +0.8) | 12 / 21 | 0.120 | not worth it |
+| Second reading | count as wrong | -6.7 (-13.3 to 0.0) | 12 / 23 | 0.076 | not worth it |
+| Settled marks | count as wrong | -5.8 (-12.9 to +0.8) | 13 / 22 | 0.126 | not worth it |
+| First reading | count as right | -9.6 (-15.8 to -3.8) | 6 / 22 | 0.003 | clear loss, not worth it |
+| Second reading | count as right | -9.6 (-15.4 to -4.2) | 6 / 21 | 0.002 | clear loss, not worth it |
+| Settled marks | count as right | -9.2 (-15.4 to -3.3) | 6 / 21 | 0.005 | clear loss, not worth it |
+
+Team minus single search (97.5% range):
+
+| Scored by | Partly right answers | Difference in points (range) | Questions won / lost | Exact test | Conclusion |
+|---|---|---|---|---|---|
+| Keyword check | not detected | +5.0 (-2.5 to +12.9) | 21 / 18 | 0.183 | not shown |
+| First reading | count as wrong | +3.3 (-4.6 to +11.7) | 18 / 21 | 0.426 | not shown |
+| Second reading | count as wrong | +1.7 (-5.8 to +9.6) | 18 / 23 | 0.718 | not worth it |
+| Settled marks | count as wrong | +2.1 (-5.8 to +10.4) | 18 / 23 | 0.643 | not shown |
+| First reading | count as right | +3.3 (-4.2 to +10.8) | 22 / 20 | 0.391 | not shown |
+| Second reading | count as right | +3.8 (-3.3 to +10.8) | 20 / 18 | 0.300 | not shown |
+| Settled marks | count as right | +4.2 (-2.9 to +11.7) | 22 / 18 | 0.262 | not shown |
+
+Team minus agent (97.5% range):
+
+| Scored by | Partly right answers | Difference in points (range) | Questions won / lost | Exact test | Conclusion |
+|---|---|---|---|---|---|
+| Keyword check | not detected | +15.8 (+8.3 to +23.3) | 37 / 8 | below 0.001 | clear gain |
+| First reading | count as wrong | +9.2 (+1.7 to +17.1) | 26 / 13 | 0.013 | clear gain |
+| Second reading | count as wrong | +8.3 (+1.3 to +15.8) | 25 / 13 | 0.020 | clear gain |
+| Settled marks | count as wrong | +7.9 (+0.4 to +15.4) | 25 / 14 | 0.029 | not shown |
+| First reading | count as right | +12.9 (+5.8 to +20.4) | 29 / 9 | below 0.001 | clear gain |
+| Second reading | count as right | +13.3 (+6.3 to +20.8) | 27 / 7 | below 0.001 | clear gain |
+| Settled marks | count as right | +13.3 (+6.3 to +20.8) | 29 / 8 | below 0.001 | clear gain |
+
+Right answers out of 80:
+
+| Scored by | Partly right answers | Model | Single search | Agent | Team |
+|---|---|---|---|---|---|
+| Keyword check | not detected | llama3.2 3B | 31 | 17 | 27 |
+| Keyword check | not detected | qwen3.5 9B | 50 | 42 | 58 |
+| Keyword check | not detected | gemma4 12B | 56 | 52 | 64 |
+| First reading | count as wrong | llama3.2 3B | 34 | 23 | 24 |
+| First reading | count as wrong | qwen3.5 9B | 46 | 45 | 56 |
+| First reading | count as wrong | gemma4 12B | 52 | 50 | 60 |
+| Second reading | count as wrong | llama3.2 3B | 34 | 23 | 22 |
+| Second reading | count as wrong | qwen3.5 9B | 47 | 44 | 56 |
+| Second reading | count as wrong | gemma4 12B | 53 | 51 | 60 |
+| Settled marks | count as wrong | llama3.2 3B | 35 | 23 | 22 |
+| Settled marks | count as wrong | qwen3.5 9B | 46 | 45 | 56 |
+| Settled marks | count as wrong | gemma4 12B | 52 | 51 | 60 |
+| First reading | count as right | llama3.2 3B | 45 | 35 | 45 |
+| First reading | count as right | qwen3.5 9B | 61 | 53 | 67 |
+| First reading | count as right | gemma4 12B | 66 | 61 | 68 |
+| Second reading | count as right | llama3.2 3B | 42 | 32 | 44 |
+| Second reading | count as right | qwen3.5 9B | 61 | 53 | 67 |
+| Second reading | count as right | gemma4 12B | 66 | 61 | 67 |
+| Settled marks | count as right | llama3.2 3B | 44 | 34 | 45 |
+| Settled marks | count as right | qwen3.5 9B | 61 | 53 | 67 |
+| Settled marks | count as right | gemma4 12B | 65 | 61 | 68 |
+
+What one answer cost:
+
+| Model | Approach | Median wait (s) | 95th percentile (s) | Model calls | Prompt tokens | Answer tokens |
+|---|---|---|---|---|---|---|
+| llama3.2 3B | Single search | 4.9 | 6.3 | 1.0 | 2,898 | 84 |
+| llama3.2 3B | Agent | 10.3 | 18.0 | 4.2 | 5,416 | 360 |
+| llama3.2 3B | Team | 26.9 | 40.9 | 7.4 | 17,589 | 675 |
+| qwen3.5 9B | Single search | 12.9 | 16.2 | 1.0 | 3,052 | 144 |
+| qwen3.5 9B | Agent | 23.0 | 46.4 | 3.4 | 6,179 | 354 |
+| qwen3.5 9B | Team | 48.8 | 102.3 | 5.9 | 13,877 | 623 |
+| gemma4 12B | Single search | 18.0 | 21.5 | 1.0 | 3,092 | 120 |
+| gemma4 12B | Agent | 22.6 | 59.0 | 3.0 | 4,892 | 283 |
+| gemma4 12B | Team | 73.0 | 128.5 | 5.8 | 13,367 | 564 |
+
+The team's researchers ran one after another, so its wait is the whole time for
+one answer. Running them at the same time wasn't measured. No answer failed or
+ran out of time. In 4 of the team's 80 answers with llama3.2, the checker's
+reply was unusable, and the team went on without it.
+
+### The shorter documents
+
+Pasting everything needs an estimated 282,000 tokens on the full documents, so
+it was never sent. Such estimates ran 1.2 to 1.5 times too high in this test,
+but the real number would still be far above the window. To let it compete, 19
+of the 80 questions were asked again on two documents short enough to fit, with
+a window of 24,576 tokens for every approach. Right answers out of 19 by the
+settled marks, with partly right answers counted as wrong, then as right, and
+the median wait:
+
+| Model | Single search | Agent | Team | Paste everything |
+|---|---|---|---|---|
+| llama3.2 3B | 6 to 12 right, 4.7 s | 7 to 11 right, 6.0 s | 5 to 10 right, 22.6 s | 8 to 12 right, 33.2 s |
+| qwen3.5 9B | 10 to 13 right, 12.4 s | 10 to 12 right, 16.4 s | 14 to 16 right, 48.2 s | 19 right, 57.7 s |
+| gemma4 12B | 10 to 13 right, 17.3 s | 9 to 14 right, 20.8 s | 16 to 19 right, 75.4 s | 17 to 19 right, 95.9 s |
+
+None of the three planned comparisons shows a clear difference here, by any
+scoring, and 19 questions are too few to say more. These results are never
+added to the main ones.
+
+### How the answers were scored
+
+1. **Keyword check:** looks for expected facts and known mistakes. It can miss
+   a wrong answer, so nothing is concluded from it alone.
+2. **Two blind readings:** two language models each read every answer next to
+   the reference answer and the passages that support it, and could search the
+   full documents. That is 1,245 answers or 1,187 different texts, including
+   the repeated questions and the answers without documents. They weren't told
+   which approach or model wrote one. They marked it right, partly right or
+   wrong.
+3. **Settling:** the two gave different marks to 36 texts, 19 of them in a
+   comparison and 17 written without documents. Two more language models read
+   those 36. They agreed on 26, and those marks were kept. The author decided
+   the other 10.
+
+Every table counts partly right answers both ways, because that choice matters
+more than anything else here.
+
+**How much the settling matters.** Every conclusion was also worked out with
+all 36 marks as in the first reading, and with all as in the second.
+
+- The main result stays the same: not worth it, and whether it is a clear loss
+  depends on how partly right answers count.
+- The team against the agent changes. With either reading alone the team is
+  clearly ahead. With the settled marks it just misses when partly right
+  answers count as wrong, so this depends on the scoring.
+- The team against one search never becomes clear. With the second reading
+  alone, whether it could be worth it depends on the scoring.
+- For single models, only gemma4 changes: with either reading alone the agent
+  is not worth it there, and with the settled marks that depends on the
+  scoring.
+- On the shorter documents nothing changes.
+
+### Limits
+
+- **Language models did most of the scoring.** All four readers are models from
+  one company, and the second pair comes from the same model families as the
+  first, so they can share mistakes.
+- **The settling was changed after the run**, but before any score was opened.
+  The plan had been that a person settles every difference. The two later
+  readers called 32 and 33 of the 36 judgement calls.
+- **The author decided the 10 from shortened versions** of the question, the
+  reference answer and the answer, not from the full text. The author knew that
+  the two later readers were never at "right" against "wrong" on these, but not
+  what they had chosen. Two of the 10 marks match neither of them.
+- **The readings weren't perfectly blind.** Some answers give their approach
+  away in their own words, mostly those written without documents. The readers'
+  setup also showed five commit titles that mention a team and a checker,
+  though nothing that linked them to an answer. One whole answer and a few
+  fragments were seen while the readings were being prepared, before the
+  reading instructions were final.
+- **A language model wrote the questions and reference answers**, all 88 (the
+  80 and 8 for development). It never worked on the agent, the team or the
+  scoring. Two others checked half of them each, and answered every question
+  from the documents before they saw its reference answer. Of the 13 sampled
+  for a second look, a person checked 4 and language models the other 9.
+- **One label rule changed after a development answer was seen**, and before
+  any of the 80 questions ran: for questions that ask a single yes or no, the
+  right yes or no is enough.
+- **The team has small advantages over the agent:** its one correction can read
+  up to 12 new passages, the agent's 4. It sees its own draft when it rewrites,
+  and the agent doesn't. The agent also often writes from fewer passages.
+- **The search was improved before the test.** Each passage got its document's
+  title and year, after it turned out that search mixed up the two editions,
+  and before any model ran. Search still missed 15 of 56 quotes in a trial.
+  That holds back every approach that searches.
+- One run per question, one set of documents in one field, three models of 3B
+  to 12B, one Mac. Larger models may behave differently.
+
+### What you can check yourself
+
+[The results file](../evals/published/2026-12-29_fair-test.json) holds the
+scores, ranges, times and conclusions, and `pytest
+tests/unit/test_fair_test_published.py` checks that the differences follow from
+the right answers, and the conclusions from the ranges and exact tests. The
+questions and answers aren't published, so nobody can tune on them. That also
+means that you can't check single marks, or work out the ranges again. The same
+test runs on the 8 development questions, which are public:
+
+```bash
+python -m evals run --set nist --modes standard,agentic,team --repeats 1 --model llama3.2:3b --out evals/results/nist-dev
+```
+
 ## Protocol
 
 | | |

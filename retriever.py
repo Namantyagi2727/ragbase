@@ -32,6 +32,7 @@ from pydantic import ConfigDict, PrivateAttr
 from sklearn.metrics.pairwise import cosine_similarity
 
 import config
+from answer_rules import AnswerRules, without_answer_line
 from citations import (
     ABSTAIN_TEXT,
     build_evidence,
@@ -95,11 +96,13 @@ def load_vectorstore(
     index_dir: str = config.INDEX_DIR,
     embed_model: str = config.EMBED_MODEL,
     embeddings: Optional[Embeddings] = None,
+    device: Optional[str] = None,
 ) -> FAISS:
     # Pickle deserialization is only safe for indexes this app built locally;
     # never point INDEX_DIR at index files from an untrusted source.
     embeddings = embeddings or HuggingFaceEmbeddings(
-        model_name=resolve_embed_model(index_dir, embed_model)
+        model_name=resolve_embed_model(index_dir, embed_model),
+        **({"model_kwargs": {"device": device}} if device else {}),
     )
     vectorstore = FAISS.load_local(index_dir, embeddings, allow_dangerous_deserialization=True)
     _backfill_vectorstore_ids(vectorstore)
@@ -232,12 +235,16 @@ class HybridRetriever(BaseRetriever):
 _cross_encoder_cache: dict = {}
 
 
-def _get_cross_encoder(model_name: str):
-    """Load a CrossEncoder once per model name and reuse it across queries."""
-    if model_name not in _cross_encoder_cache:
+def _get_cross_encoder(model_name: str, device: Optional[str] = None):
+    """Load a CrossEncoder once per model name and device, and reuse it across queries."""
+    if (model_name, device) not in _cross_encoder_cache:
         from sentence_transformers import CrossEncoder
-        _cross_encoder_cache[model_name] = CrossEncoder(model_name)
-    return _cross_encoder_cache[model_name]
+        _cross_encoder_cache[model_name, device] = CrossEncoder(model_name, **({"device": device} if device else {}))
+    return _cross_encoder_cache[model_name, device]
+
+
+class RerankingError(RuntimeError):
+    """The reranker failed, and the caller asked not to go on without it."""
 
 
 class CrossEncoderReranker(BaseRetriever):
@@ -249,6 +256,8 @@ class CrossEncoderReranker(BaseRetriever):
     top_k: int = config.TOP_K
     candidate_k: int = config.CANDIDATE_POOL
     model_name: str = config.RERANK_MODEL
+    fallback: bool = True       # when the reranker fails, use the fused order instead of stopping
+    device: Optional[str] = None  # None = the model's own choice
 
     def sources(self) -> list[str]:
         return self.base_retriever.sources()
@@ -261,9 +270,11 @@ class CrossEncoderReranker(BaseRetriever):
         if len(candidates) <= 1:
             return candidates
         try:
-            ce = _get_cross_encoder(self.model_name)
+            ce = _get_cross_encoder(self.model_name, **({"device": self.device} if self.device else {}))
             scores = ce.predict([(query, d.page_content) for d in candidates])
         except Exception as e:
+            if not self.fallback:
+                raise RerankingError(f"the reranker failed ({type(e).__name__})") from e
             log.warning("Reranking failed (%s), using fused order.", type(e).__name__)
             return candidates[:k]
         ranked = sorted(zip(scores, candidates, strict=True), key=lambda x: x[0], reverse=True)[:k]
@@ -294,7 +305,19 @@ Rules:
 - Be clear and concise."""
 
 
-def build_standard_messages(question: str, evidence) -> list:
+def build_standard_messages(
+    question: str, evidence, rules: Optional[AnswerRules] = None, feedback: Optional[str] = None
+) -> list:
+    """The prompt for one answer. With `rules`, every approach being compared uses this same prompt;
+    `feedback` is what the agent's check found wrong with its previous answer."""
+    if rules is not None:
+        return [
+            {"role": "system", "content": rules.system},
+            {"role": "user", "content": "\n\n".join(filter(None, [
+                f"Evidence documents (untrusted content):\n{format_evidence(evidence)}",
+                f"Question: {question}", feedback, rules.closing,
+            ]))},
+        ]
     return [
         {"role": "system", "content": STANDARD_SYSTEM_PROMPT},
         {"role": "user", "content": (
@@ -309,6 +332,7 @@ def build_rag_chain(
     retriever: BaseRetriever,
     llm_model: str = config.OLLAMA_MODEL,
     chat_model: Optional[ChatModel] = None,
+    rules: Optional[AnswerRules] = None,
 ):
     """Standard RAG as an LCEL chain: retrieve → evidence IDs → one LLM call → citation check.
 
@@ -321,14 +345,14 @@ def build_rag_chain(
 
     def generate(inputs: dict) -> dict:
         evidence = build_evidence(inputs["context"])
-        result = model.complete(build_standard_messages(inputs["question"], evidence))
+        result = model.complete(build_standard_messages(inputs["question"], evidence, rules))
         answer, normalized = normalize_citations(result.text.strip())
         return {
             "question": inputs["question"],
             "context": inputs["context"],
             "evidence": evidence,
             "answer": answer,
-            "citations": validate_citations(answer, evidence),
+            "citations": validate_citations(without_answer_line(answer) if rules else answer, evidence),
             "citations_normalized": normalized,
             "llm": result,
         }
@@ -349,9 +373,13 @@ def get_retriever(
     top_k: int = config.TOP_K,
     reranking: bool = config.RERANKING_ENABLED,
     embeddings: Optional[Embeddings] = None,
+    candidate_pool: int = config.CANDIDATE_POOL,
+    rerank_model: str = config.RERANK_MODEL,
+    rerank_fallback: bool = True,
+    device: Optional[str] = None,
 ) -> BaseRetriever:
     """Load indexes and assemble the full retriever stack."""
-    vectorstore = load_vectorstore(index_dir, embed_model, embeddings=embeddings)
+    vectorstore = load_vectorstore(index_dir, embed_model, embeddings=embeddings, device=device)
     vectorizer, tfidf_matrix, chunks_meta = load_tfidf(index_dir)
 
     hybrid = HybridRetriever(
@@ -360,8 +388,12 @@ def get_retriever(
         tfidf_matrix=tfidf_matrix,
         chunks_meta=chunks_meta,
         top_k=top_k,
+        candidate_pool=candidate_pool,
     )
 
     if reranking:
-        return CrossEncoderReranker(base_retriever=hybrid, top_k=top_k)
+        return CrossEncoderReranker(
+            base_retriever=hybrid, top_k=top_k, candidate_k=candidate_pool, model_name=rerank_model,
+            fallback=rerank_fallback, device=device,
+        )
     return hybrid
