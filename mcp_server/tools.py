@@ -163,10 +163,12 @@ class DocumentTools:
         return None
 
     def _check_owner(self) -> None:
-        """Refuse pickles that another user of this machine wrote or can change."""
+        """Refuse files that another user of this machine wrote or can change: pickles can run code when
+        opened, and the manifest names the model to load. Old indexes have no manifest."""
         if not hasattr(os, "getuid"):    # Windows
             return
-        for path in (self._dir, *(self._dir / name for name in INDEX_FILES)):
+        manifest = self._dir / "manifest.json"
+        for path in (self._dir, *(self._dir / name for name in INDEX_FILES), *([manifest] if manifest.exists() else [])):
             s = os.stat(path)
             if s.st_uid not in (0, os.getuid()) or s.st_mode & 0o002:
                 raise ToolFailure("The index was not opened, because another user of this computer wrote it "
@@ -267,9 +269,13 @@ class DocumentTools:
             Field(description="One full sentence to check"),
         ],
         passages: Annotated[list[PassageId], Field(
-            min_length=1, max_length=MAX_CHECK_PASSAGES, description="Passage numbers from search_documents")],
+            min_length=1, max_length=MAX_CHECK_PASSAGES,
+            description="Passage numbers from search_documents: the one that states the claim, or two if it needs both")],
     ) -> ClaimCheck:
         """Check whether passages support a sentence that answers a question.
+
+        Send only the passage that states it, or two if it needs both. With more, a small model
+        often gives no verdict.
 
         A small language model on the user's computer judges it, together with a check that every
         number in the sentence is in the passages. It can be wrong, so treat the verdict as a
@@ -343,11 +349,11 @@ def _as_cited_sentence(claim: str, eids: list[str]) -> str:
     return plain if split_claims(plain) == [plain] else f'"{text}" {cites}'
 
 
-_MISSING = "it says that something is missing, which passages can't confirm"
+_MISSING = "it says that something is missing, not covered or not given, which this check can't judge"
 _LLM_ERRORS = {
     "LLMUnavailableError": "the language model can't be reached. Start Ollama and try again",
     "LLMTimeoutError": "the language model took too long. Try again, or send fewer passages",
-    "invalid structured output": "the language model's reply could not be read. Try again",
+    "invalid structured output": "the language model's reply could not be read. Send fewer passages, or word the claim differently",
 }
 
 
@@ -370,5 +376,5 @@ def _verdict(v) -> tuple[str, str]:
     elif v.llm_status == "skipped":
         why = "write it as one full sentence of at least four words"
     else:
-        why = "the language model's reply was incomplete or contradicted itself. Try again"
+        why = "the language model's reply was incomplete or contradicted itself. Send only the passage that states the claim, or word it differently"
     return "no_verdict", f"Not judged: {why}. {numbers}".strip()

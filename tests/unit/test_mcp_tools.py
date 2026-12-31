@@ -189,6 +189,7 @@ def test_no_verdict_when_the_backend_cannot_be_set_up(index, monkeypatch):
 @pytest.mark.parametrize("claim,reason", [
     ("Forty-five dollars.", "one full sentence"),
     ("The documents do not mention parental leave.", "something is missing"),
+    ("The insurance does not cover lost luggage.", "not covered"),       # refused too, so the reason has to fit
 ])
 def test_no_verdict_for_claims_the_checks_cannot_judge(index, claim, reason):
     judge = Judge()
@@ -265,10 +266,11 @@ def test_an_index_without_passages_is_reported_as_empty(tools, monkeypatch):
 
 
 @pytest.mark.skipif(not hasattr(os, "getuid"), reason="file owners are a POSIX feature")
-def test_an_index_that_others_can_change_is_not_opened(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name", ["index.pkl", "manifest.json"])        # the manifest names the model to load
+def test_an_index_that_others_can_change_is_not_opened(tmp_path, monkeypatch, name):
     index = build_index(tmp_path)
     monkeypatch.setattr("pickle.load", lambda *a, **k: pytest.fail("a pickle was opened"))
-    (index / "index.pkl").chmod(0o666)
+    (index / name).chmod(0o666)
     with pytest.raises(ToolFailure, match="not opened"):
         open_tools(index).list_documents()
 
