@@ -76,6 +76,7 @@ traces and verification results.
 | **Multi-format ingestion** | PDF (with column-aware extraction for two-column pages), DOCX, TXT, CSV, Excel, and images via OCR |
 | **Tabular Q&A** | Questions over CSV/Excel answered with allowlisted dataframe operations; model output is never executed as code |
 | **Inference backends** | Direct local Ollama (default) or an optional [Prism](docs/PRISM.md) gateway with fail-closed provider verification |
+| **MCP server** | An AI tool can list and search your indexed documents, and check a claim against them ([how to connect it](#use-it-from-an-ai-tool-mcp-server)) |
 | **Session-isolated uploads** | Each browser session indexes its uploads in its own temporary workspace |
 
 ![Local app: a live Standard RAG answer with citations, the mode selector and the inference panel](docs/images/local-standard.png)
@@ -137,6 +138,128 @@ ruff check .
 pytest tests/unit                  # no models needed
 pytest tests/integration           # real embedding models; live Ollama/Prism tests skip if unavailable
 ```
+
+## Use it from an AI tool (MCP server)
+
+MCP (Model Context Protocol) is a common way to give an AI tool new abilities.
+RAGBase's MCP server lets such a tool search the documents you have indexed and
+name its sources. It runs on your machine and only reads. The AI tool starts it
+and talks to it over standard input and output, so it opens no network port.
+
+| Tool | What it gives back | Needs Ollama |
+|---|---|---|
+| `list_documents` | The names of the indexed documents, and how many passages each has | no |
+| `search_documents` | The passages closest to a question (5, or up to 10), each with its document, place and passage number. It can search a single document | no |
+| `check_claim` | Whether the passages you name support one sentence: `supported`, `partly_supported` or `not_supported`, or `no_verdict` if it wasn't judged | yes |
+
+### Connect it
+
+1. Set RAGBase up as in the [Quickstart](#quickstart-local-python-312), and add
+   the MCP package to the same environment. 2.3.0 is the tested version:
+
+   ```bash
+   pip install "mcp==2.3.0" -c constraints.txt
+   ```
+
+2. Put your files in `uploaded_docs/` and build the index. This does it with two
+   of the sample documents:
+
+   ```bash
+   mkdir -p uploaded_docs
+   cp evals/corpus/travel_policy_*.txt uploaded_docs/
+   python ingest.py
+   ```
+
+   Files uploaded in the app are not included, because the app keeps them in a
+   temporary index. After a change, run `python ingest.py` again. The server
+   notices by itself. To remove the last document too, delete `ragbase_index/`:
+   with an empty folder, `ingest.py` keeps the old index.
+
+3. Tell your AI tool how to start the server. Where this goes depends on the
+   tool. Many take an entry like this one, with full paths:
+
+   ```json
+   {
+     "mcpServers": {
+       "ragbase": {
+         "command": "/path/to/ragbase/.venv/bin/python",
+         "args": ["/path/to/ragbase/mcp_server"]
+       }
+     }
+   }
+   ```
+
+If you have never asked a question in the app, the model that sorts the search
+results isn't on your machine yet. The search still works, in a rougher order,
+and says so. To download the model, add `"env": {"HF_HUB_OFFLINE": "0"}` after
+`args`, search once (this took about a minute here), and remove it again.
+`OLLAMA_MODEL` and `OLLAMA_BASE_URL` can go into `env` too.
+
+### An example
+
+Real replies, shortened, with the two sample documents and `llama3.2`:
+
+```
+search_documents  question: What is the daily meal allowance for domestic travel?
+                  document: travel_policy_2024.txt
+  passage 697626ef5f1bab79, travel_policy_2024.txt
+  "... The daily meal allowance for domestic travel is increased to 60 dollars. ..."
+
+check_claim       claim: The daily meal allowance for domestic travel is 60 dollars.
+                  passages: 697626ef5f1bab79
+  supported       The passages state it.
+
+check_claim       claim: The daily meal allowance for domestic travel is 45 dollars.
+                  passages: 697626ef5f1bab79
+  not_supported   Numbers that are not in the passages: 45.
+```
+
+(`check_claim` also takes the question, left out here. 45 dollars is the figure
+in the 2023 policy.)
+
+### Limits
+
+- **The AI tool reads your passages and document names.** The server itself
+  sends them nowhere else, apart from the model that `check_claim` uses, which is
+  your local Ollama by default. But if your AI tool works with a model in the
+  cloud, what it reads leaves your machine.
+- **A document can try to mislead the AI tool.** Passages are marked as text
+  from a document and not as instructions, but that can't guarantee that a tool
+  ignores what they say.
+- **Give `check_claim` one passage, or two if the claim needs both.** With more,
+  `llama3.2` often gives no verdict. In a small trial on the sample documents,
+  14 true sentences were checked against the top search results. All 14 came back
+  as supported with one passage, 9 with two, 4 with three and none with five. The
+  rest got `no_verdict`. All 8 false sentences were rejected with one or two
+  passages.
+- **It is a second opinion, not proof.** It uses the agent's claim verifier with
+  your Ollama model. In an earlier test, with one or two passages per case and
+  `llama3.2`, that verifier wrongly accepted 1 of 14 unsupported claims and
+  wrongly rejected 3 of 11 supported ones
+  ([results](docs/EVALUATION.md#other-components)). It can also stumble over
+  documents that disagree: given both travel policies, it called the 45 dollars
+  not supported in three of three tries, although the 2023 policy says so.
+- **It doesn't judge some negative sentences**: those saying that something is
+  missing, and wording such as "does not cover" or "is not provided", even if a
+  passage says exactly that. They get `no_verdict`.
+- **Without Ollama**, `check_claim` answers `no_verdict` and says why. The other
+  two tools don't need it.
+- **A bigger model makes `check_claim` slow.** On the Mac used here a check took
+  about a second with `llama3.2`, and 26 to 123 seconds with `qwen3.5` 9B. An AI
+  tool may not wait that long. One reply may take 120 seconds
+  (`RAGBASE_LLM_TIMEOUT_S`), and an unreadable one is asked for once more.
+- **Search returns the closest passages**, even if none of them answers the
+  question.
+- **Only use an index that you built yourself.** Its files are Python pickles,
+  which can run code when they are opened. On macOS and Linux the server refuses
+  an index that belongs to another user (except root) or that everyone can change.
+- **Sizes:** a question has up to 300 characters and a claim up to 500. A check
+  takes up to 8 passages with 6,000 characters together. Long passages and
+  replies are cut, and the reply says so.
+- **Tested so far:** on macOS, with the MCP package's own client, started from an
+  entry like the one above. It hasn't been tried in an AI tool or on Windows yet.
+  The tests that need the MCP package are skipped when it isn't installed, which
+  is also the case in CI.
 
 ## Configuration
 
@@ -429,6 +552,8 @@ changes; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#updating-the-deployment).
 
 - **Local by default** — with the Ollama backend, documents and questions
   never leave your machine. Streamlit usage statistics are disabled.
+- **MCP server** — if you connect an AI tool, it reads the passages it asks
+  for, and may send them to its own model ([limits](#limits)).
 - **Optional Prism gateway** — offered only when configured. Prism's
   guardrails can block prompts, and it caches responses for an hour, so
   document-derived text is held there; RAGBase rejects answers from
@@ -470,6 +595,7 @@ ingest.py               Loading, column-aware PDF extraction, OCR, chunking, ind
 citations.py            Evidence IDs, citation validation, abstention detection
 tabular.py              Allowlisted tabular Q&A
 llm/                    Ollama and Prism clients
+mcp_server/             MCP server: list, search and check a claim from an AI tool
 evals/                  Benchmark corpus, reviewed labels, harness, metrics, reports
 web/                    Static web page that replays the recorded runs
 showcase/               Streamlit showcase entry point, recorded runs, curated questions
