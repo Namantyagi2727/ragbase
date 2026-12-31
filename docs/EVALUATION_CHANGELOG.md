@@ -15,6 +15,7 @@ both result sets with the same label and scoring version
 | `judge-v2-2026-10-15` | Judge rubric 2 calibration and subset judgments | Kept unchanged |
 | `final-2026-10-15` | Standard and Agentic rerun after the abstention-classification fix, same approved configuration and seeds | Final controlled run |
 | `judge-v3-2026-10-15` | Judge rubric 3 calibration and subset judgments | Previous judgments kept alongside |
+| `locked-*` (2026-12-29, commit `3f9b04d`) | The [fair test](EVALUATION.md#the-fair-test): five ways of answering × three models × 80 questions, and 19 of them again on shorter documents | Final, run once. The counts are in `evals/published/2026-12-29_fair-test.json`. The questions and answers stay private |
 
 Original RAGBase is not rerun: its code snapshot (`909df31`), corpus, model and
 settings are unchanged, so its baseline measurements are reused.
@@ -56,6 +57,7 @@ require the same source passages.
 | 1.2 | Abstention re-derived from the answer text with the clause-level classifier, for every mode | Reclassifies answers that state facts plus a gap (e.g. M03, Original P02) as answers |
 | 1.2 | Comparison-consistency check where labels (1.3) state an old → new change: wrong pairings ("from 75 to 60" when the change is 75 → 90), reversed figures and the opposite direction fail. Narrow and deterministic; it does not establish semantic correctness | None for cases without a comparison label |
 | 2026-12-23 (scorer stays 1.2) | The median now averages the two middle values when the count is even, instead of taking the lower one | Agentic median latency moves from 1.77 to 1.82 s and Original from 1.02 to 1.03 s; Standard stays at 0.82 s. The 95th percentile, the 95% range, scores, saved answers and result files are unchanged |
+| 2.0 (2026-12-24) | Only for the fair test. Every answer ends with an "Answer:" line, and only that line is scored, for facts, contradictions, yes or no, and refusals | None: the 42-question test keeps scorer 1.2 |
 
 ## Two readings of the published answers (2026-12-23)
 
