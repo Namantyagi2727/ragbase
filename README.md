@@ -1,18 +1,16 @@
-# RAGBase
+# RAGBase · Local document search
 
-**Local-first document Q&A that compares Standard and Agentic RAG — with inspectable citations, a bounded LangGraph agent, and an evaluation that reports where each approach falls short.**
+Ask a question about your files and open the passages behind the answer. RAGBase combines FAISS with keyword search and runs locally with Ollama.
 
-[![CI](https://github.com/Namantyagi2727/ragbase/actions/workflows/ci.yml/badge.svg)](https://github.com/Namantyagi2727/ragbase/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
-[![Streamlit](https://img.shields.io/badge/Streamlit-1.66-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://streamlit.io)
-[![LangGraph](https://img.shields.io/badge/LangGraph-agent-1C3C3C?style=flat-square)](https://langchain-ai.github.io/langgraph/)
-[![Ollama](https://img.shields.io/badge/Ollama-local-black?style=flat-square)](https://ollama.com)
-[![License](https://img.shields.io/badge/License-MIT-22c55e?style=flat-square)](LICENSE)
+[Replay a recorded answer](https://namantyagi2727.github.io/ragbase/) · [Read the evaluation](#evaluation) · [Run locally](#quickstart-local-python-312)
 
-RAGBase answers questions about your own documents and shows its work: every
-answer cites numbered passages you can open, and the optional agent mode
-shows how it planned, searched and checked its claims. It runs entirely on
-your machine with [Ollama](https://ollama.com) by default.
+## When is an agent worth the wait?
+
+![Llama 3.2 3B median waits were 4.9 seconds for one search, 10.3 for an agent and 26.9 for a team.](README-art/search.svg)
+
+On 80 questions locked before testing, a single agent got fewer answers right than one search across three local models. A team of agents took roughly **4–5.5 times as long** as one search. Its small average gain in accuracy was too uncertain to rule out chance.
+
+The chart shows one model. The [full results](docs/EVALUATION.md) cover all three, including how partial answers were scored.
 
 ## Two ways to see it
 
